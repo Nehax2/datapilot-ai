@@ -1,10 +1,16 @@
 from fastapi import FastAPI
 
+from backend.app.api.upload import router as upload_router
+
+
 app = FastAPI(
     title="DataPilot API",
     description="AI-powered multi-agent data science platform",
-    version="0.1.0"
+    version="0.2.0"
 )
+
+
+app.include_router(upload_router)
 
 
 @app.get("/")
