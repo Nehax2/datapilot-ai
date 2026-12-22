@@ -38,3 +38,8 @@ models/
 # Frontend
 node_modules/
 dist/
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
