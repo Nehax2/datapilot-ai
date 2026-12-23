@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>DataPilot · Retail overview</title>
+<style>
+*{box-sizing:border-box}body{--bg:#f6f6fa;--card:white;--ink:#20203c;--muted:#66687e;--line:#e6e6ef;--accent:#5845cf;--a:#7158ed;--b:#34b49e;--c:#b6a2fc;--track:#f2f1f9;--hero:#e8e5ff;--shade:#cdc7fa;margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;transition:background .35s,color .35s}
+body.night{color-scheme:dark;--bg:#0b1020;--card:#131c31;--ink:#f1f3ff;--muted:#abb6cf;--line:#283550;--accent:#b5afff;--a:#9585ff;--b:#40dcc9;--c:#699afa;--track:#202d48;--hero:#202a55;--shade:#303b78}
+header{background:var(--card);border-bottom:1px solid var(--line)}main,nav{width:min(1100px,92%);margin:auto}nav,.row,.brand,.switch,.legend{display:flex;align-items:center;justify-content:space-between;gap:10px}nav{height:72px}.brand{font-size:21px;font-weight:750;letter-spacing:-.8px}.switch{background:var(--track);padding:4px;border-radius:30px;gap:0}button,select{cursor:pointer;font:inherit;color:inherit}button{border:0;background:none;padding:7px 14px;color:var(--muted);font-size:13px;border-radius:30px}button[aria-pressed=true]{color:var(--ink);background:var(--card);box-shadow:0 2px 6px #12124418}h1,h2,p{margin:0}h1{font-size:clamp(26px,4vw,36px);letter-spacing:-1.5px}h2{font-size:19px;letter-spacing:-.55px}small,p,footer{color:var(--muted);font-size:13px}.intro{margin:30px 0 22px}.tag,select{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 11px;font-size:13px}.tag{color:var(--muted)}
+.hero,article{border-radius:22px;overflow:hidden;position:relative}.hero{background:linear-gradient(112deg,var(--hero) 30%,var(--shade));padding:28px 34px}.hero svg{position:absolute;width:60%;height:100%;right:0;bottom:0}.hero section{position:relative}.kicker{letter-spacing:1.6px;font-weight:700;font-size:11px;color:var(--accent)}.big{font-size:50px;font-weight:700;letter-spacing:-2px;line-height:1.25}.big span{font-size:21px;letter-spacing:-.6px}.hero p{color:var(--ink);font-size:15px;margin-top:6px}.grid{display:grid;grid-template-columns:1.2fr 1fr;gap:20px;margin:20px 0}article{background:var(--card);border:1px solid var(--line);padding:26px;box-shadow:0 5px 16px #18245505;transition:background .3s}article p{margin:6px 0 22px}.bar{margin:15px 0;cursor:default;font-size:14px}.track{margin-top:6px;background:var(--track);border-radius:8px;height:15px}.fill{height:100%;background:linear-gradient(95deg,var(--c),var(--a));border-radius:8px;animation:grow .6s both;transform-origin:left}.bar:first-child .fill{background:linear-gradient(95deg,var(--a),var(--tip,#5035d0))}.bar:hover .fill,.bar:focus .fill{background:var(--b)}@keyframes grow{from{transform:scaleX(0)}}.ring{width:176px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;animation:appear .5s}.hole{width:74%;aspect-ratio:1;border-radius:50%;background:var(--card);display:grid;place-content:center;text-align:center}.hole b{font-size:34px;letter-spacing:-1px}.mix{display:flex;align-items:center;justify-content:space-evenly;gap:20px;min-height:203px}.keys{flex:1;max-width:190px}.legend{padding:12px 0;font-size:14px;border-bottom:1px solid var(--line)}i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px}.note{background:var(--track);padding:12px 15px;border-radius:12px;font-size:13px;color:var(--accent);margin-top:15px}footer{padding:0 4px 26px}select{max-width:45%}@keyframes appear{from{opacity:.4;transform:scale(.93)}}@media(max-width:940px){.grid{grid-template-columns:1fr}.hero svg{opacity:.45;width:50%}}@media(max-width:590px){.intro{align-items:start;flex-direction:column}.hero,article{padding:20px}.hero svg{opacity:.15;width:100%}.mix{flex-direction:column}.keys{width:100%;max-width:none}h2{font-size:17px}button{padding:6px 10px}.brand{font-size:18px}.grid{gap:14px}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+body.tiger{--bg:#FAF7F0;--card:#FFFEF9;--ink:#26241D;--muted:#655F53;--line:#E7E1D5;--accent:#98401B;--a:#E5652B;--b:#237466;--c:#E3AD35;--track:#F6F0E6;--hero:#FFECD9;--shade:#F8CE99;--tip:#B13E16;--logo:#C04B16;--fold:#FFCC83;}
+body.tiger.night{--bg:#111814;--card:#1A251F;--ink:#FFF6E6;--muted:#B8C2B8;--line:#33433A;--accent:#FFAD77;--a:#FF8448;--b:#60C2A2;--c:#F4CA64;--track:#28352D;--hero:#30382A;--shade:#583322;--tip:#FF592B;--logo:#D55520;--fold:#FFD49C;}
+
+
+
+
+@media(max-width:560px){nav{height:auto;flex-wrap:wrap;padding:12px 0}}
+
+
+
+
+
+
+
+
+.hero circle{fill:var(--b);opacity:.67}.hero .kicker{color:var(--ink)}.hero section{max-width:55%}
+article{display:flex;flex-direction:column}article .note{margin-top:auto}.mix,#bars{margin-bottom:12px}.mix{flex:1}
+@media(max-width:740px){.hero section{max-width:85%}}
+@media(max-width:560px){.hero section{max-width:100%}}
+
+
+
+
+
+
+@media(max-width:620px){nav{height:auto;flex-wrap:wrap;padding:12px 0}}
+
+#upload{margin-left:auto;background:var(--a);color:var(--bg);font-weight:700}
+body.tiger:not(.night) #upload{background:var(--logo);color:white}
+#status:not(:empty){margin-top:12px;color:var(--accent)}
+.keys{max-height:245px;overflow:auto}.tag,.legend,.bar,.hero,.note{overflow-wrap:anywhere}
+.grid>article{min-width:0}.ring{flex-shrink:0}.hole b{font-size:26px}
+@media(max-width:640px){nav{flex-wrap:wrap;height:auto;padding:12px 0}#upload{order:3;width:100%}}
+</style><body class="tiger night">
+<header><nav><div class=brand><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden=true><rect width="36" height="36" rx="11" fill="var(--logo,#6753e8)"/><path d="M6 22L28 7 21 29 16 20Z" fill="white"/><path d="M16 20L28 7 13 19" fill="var(--fold,#a3a0fc)"/></svg>DataPilot</div><input type=file id=file accept=".csv,.xlsx" hidden><button hidden id=upload>Upload sales file</button><div class=switch><button aria-pressed=false id=light>☀ Light</button><button aria-pressed=true id=dark>☾ Dark</button></div></nav></header>
+<main><div role=status id=status></div><div class="row intro"><div><h1>Retail overview</h1><p>Sales and payment patterns across four cities</p></div><div class=tag>Sample · sales_sample.csv &nbsp; · &nbsp; 50 rows</div></div>
+<div class=hero><svg id=land viewBox="0 0 600 180" preserveAspectRatio="none" aria-hidden=true><defs><linearGradient id=fade><stop stop-color="white" stop-opacity="0"/><stop offset=".46" stop-color="white"/></linearGradient><mask id=mask><rect width="600" height="180" fill="url(#fade)"/></mask></defs><g mask="url(#mask)" id=waves><circle cx="428" cy="73" r="47" fill="var(--card)" opacity=".8"/></g></svg><section><div class=kicker>TOTAL QUANTITY</div><div class=big>143 <span>units</span></div><p>Keyboards led with <b>50 units</b>, or <b>35%</b> of recorded quantity.</p></section></div>
+<div class=grid>
+<article><div class=row><h2>Product ranking</h2><select id=metric aria-label="Product metric"><option>Total units</option><option>Average per row</option></select></div><p>49 rows with a recorded quantity</p><div id=bars aria-live=polite></div><div class=note id=compare></div></article>
+<article><div class=row><h2>Payment mix</h2><select id=city aria-label="Filter payments by city"><option>All cities</option><option>Bengaluru</option><option>Chennai</option><option>Mumbai</option><option>Pune</option></select></div><p>Only rows with both city and payment method</p><div class=mix id=mix aria-live=polite></div><div class=note id=leader></div></article>
+</div><footer>Sample preview · Includes duplicate rows. One row lacks quantity and five lack city or payment details. The city filter applies only to payment mix.</footer></main>
+<script>
+const el=id=>document.getElementById(id);
+for(const id of ['light','dark'])el(id).onclick=()=>{document.body.classList.toggle('night',id==='dark');for(const key of ['light','dark'])el(key).setAttribute('aria-pressed',key===id)};
+for(let i=0;i<38;i++)el('waves').insertAdjacentHTML('beforeend','<path fill="none" stroke="'+(i<21?'var(--a)':'var(--b)')+'" opacity=".67" stroke-width="1.4" d="M0 '+(112+i*3)+' C180 '+(168+i*2)+' 210 '+(14+i*5)+' 350 '+(86+i*3)+' S510 '+(14+i*5)+' 620 '+(36+i*3)+'"/>');
+let products=[['Keyboard',50,14],['Mouse',38,12],['Headset',24,9],['Laptop stand',31,14]];
+let cities=[[8,4,3],[4,1,4],[2,9,2],[3,3,2]], names=['Card','Cash','UPI'];
+const colors=['var(--a)','var(--b)','var(--c)'];
+const format=n=>n.toLocaleString('en-US');
+function escapeText(value){
+  const span=document.createElement('span');
+  span.textContent=value;
+  return span.innerHTML;
+}
+function rank(){
+  const avg=el('metric').selectedIndex;
+  const sorted=products.map(([name,n,count])=>[name,avg?n/count:n,count])
+    .sort((a,b)=>b[1]-a[1]);
+  const max=sorted[0][1]||1;
+  el('bars').innerHTML=sorted.slice(0,10).map(([name,v,count])=>
+    `<div class=bar tabindex=0 title="${count} valid rows">
+      <div class=row><span>${escapeText(name)}</span><b>${avg?v.toFixed(2):format(v)}</b></div>
+      <div class=track><div class=fill style="width:${v/max*91}%"></div></div>
+    </div>`).join('');
+  const [first,second]=sorted;
+  let text=first[0]+' is the only product.';
+  if(second){
+    const diff=first[1]-second[1];
+    text=diff===0?'Multiple products share first place.':
+      first[0]+' leads '+second[0]+' by '+(avg?(diff<0.01?'less than 0.01':diff.toFixed(2)):format(diff))+
+      (avg?' units per row.':diff===1?' unit.':' units.');
+  }
+  el('compare').textContent=text;
+}
+function payments(){
+  const v=cities[el('city').selectedIndex-1]||names.map((_,i)=>cities.reduce((s,row)=>s+row[i],0));
+  const n=v.reduce((a,b)=>a+b);
+  let x=0;
+  const paint=i=>colors[i]||('hsl('+(i*137.5)%360+' 55% 55%)');
+  const stops=v.map((a,i)=>paint(i)+' '+x+'% '+(x+=100*a/n)+'%');
+  el('mix').innerHTML='<div class=ring style="background:conic-gradient('+stops.join(',')+')"><div class=hole><b>'+format(n)+'</b><small>valid rows</small></div></div><div class=keys>'+
+    v.map((a,i)=>'<div class=legend><span><i style="background:'+paint(i)+'"></i>'+escapeText(names[i])+' ('+a+')</span><b>'+(100*a/n).toFixed(1)+'%</b></div>').join('')+'</div>';
+  const top=names.filter((_,i)=>v[i]===Math.max(...v));
+  el('leader').textContent=top.length===1?top[0]+' leads with '+Math.max(...v)+' of '+n+' payments.':
+    top.join(' and ')+' tie at '+Math.max(...v)+' each.';
+}
+function render(data){
+  const p=data.payments, groups=p.relationships;
+  products=data.products;
+  names=groups[0].breakdown.map(item=>item.category);
+  cities=groups.map(row=>row.breakdown.map(item=>item.count));
+  el('city').replaceChildren(new Option('All cities'),...groups.map(row=>new Option(row.category)));
+  el('city').selectedIndex=0;
+  el('metric').selectedIndex=0;
+  const total=products.reduce((s,item)=>s+item[1],0);
+  const best=Math.max(...products.map(item=>item[1]));
+  const leaders=products.filter(item=>item[1]===best);
+  document.querySelector('.big').innerHTML=format(total)+' <span>units</span>';
+  document.querySelector('.hero p').textContent=total===0?'All recorded quantities are zero.':
+    (leaders.length===1?leaders[0][0]+' leads with '+format(best)+' units.':
+    leaders.length+' products tie at '+format(best)+' units each.');
+  document.querySelector('.tag').textContent=data.filename+' · '+format(data.rows)+' rows';
+  document.querySelector('.intro p').textContent='Cities with payment data: '+groups.length;
+  document.querySelector('article p').textContent=format(data.sales_rows)+' rows with product and quantity'+
+    (products.length>10?' · Top 10 of '+products.length:'');
+  document.querySelector('footer').textContent='Rows excluded from ranking: '+(data.rows-data.sales_rows)+
+    ' · Rows excluded from payments: '+p.excluded_observations+' · Duplicate rows retained: '+data.duplicates+
+    '. The city filter applies only to payment mix.';
+  rank();payments();
+}
+el('metric').onchange=rank;el('city').onchange=payments;rank();payments();
+el('dark').onclick();
+if(location.protocol!=='file:'){
+  el('upload').hidden=false;
+  el('upload').onclick=()=>el('file').click();
+  el('file').onchange=async event=>{
+    const file=event.target.files[0];
+    if(!file)return;
+    const form=new FormData();
+    form.append('file',file);
+    el('upload').disabled=true;
+    el('status').textContent='Reading sales data…';
+    try{
+      const response=await fetch('/dashboard/retail',{method:'POST',body:form});
+      const data=await response.json();
+      if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Check the selected file.');
+      render(data);
+      el('status').textContent='';
+    }catch(error){
+      el('status').textContent=error.message+' Showing previous results.';
+    }finally{
+      el('upload').disabled=false;
+      event.target.value='';
+    }
+  };
+}
+</script></html>
