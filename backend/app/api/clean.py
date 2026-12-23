@@ -1,5 +1,4 @@
 from typing import Literal
-from zipfile import BadZipFile
 
 from fastapi import (
     APIRouter,
@@ -12,12 +11,11 @@ from fastapi import (
 )
 
 from pydantic import ValidationError
-from openpyxl.utils.exceptions import InvalidFileException
 
 from backend.app.schemas.cleaning_schema import CleaningConfig
 
+from backend.app.api.dataset_io import parse_upload, read_upload
 from backend.app.services.dataset_service import (
-    read_dataset,
     get_dataset_preview
 )
 
@@ -39,10 +37,6 @@ router = APIRouter(
     prefix="/datasets",
     tags=["Data Cleaning"]
 )
-
-
-# Maximum allowed file size: 10 MB
-MAX_FILE_SIZE = 10 * 1024 * 1024
 
 
 @router.post(
@@ -87,33 +81,9 @@ def clean_dataset(
     - CSV and Excel downloads
     """
 
-    # Step 1: Validate file format
-    filename = file.filename or ""
+    filename, contents = read_upload(file)
 
-    if not filename.lower().endswith((".csv", ".xlsx")):
-        raise HTTPException(
-            status_code=400,
-            detail="Only CSV and XLSX files are supported."
-        )
-
-    # Step 2: Read uploaded file
-    contents = file.file.read(MAX_FILE_SIZE + 1)
-
-    # Step 3: Validate file size
-    if len(contents) > MAX_FILE_SIZE:
-        raise HTTPException(
-            status_code=413,
-            detail="File size exceeds the 10 MB limit."
-        )
-
-    # Step 4: Check for empty file
-    if not contents:
-        raise HTTPException(
-            status_code=400,
-            detail="The uploaded file is empty."
-        )
-
-    # Step 5: Validate cleaning configuration
+    # Validate cleaning configuration
     try:
         cleaning_config = CleaningConfig.model_validate_json(
             config
@@ -129,22 +99,9 @@ def clean_dataset(
             )
         ) from error
 
-    # Step 6: Read dataset
-    try:
-        df = read_dataset(contents, filename)
+    df = parse_upload(filename, contents)
 
-    except (
-        ValueError,
-        BadZipFile,
-        InvalidFileException,
-        KeyError
-    ) as error:
-        raise HTTPException(
-            status_code=400,
-            detail="Unable to read the uploaded dataset."
-        ) from error
-
-    # Step 7: Execute cleaning pipeline
+    # Execute cleaning pipeline
     try:
         # Calculate original data quality
         quality_before = assess_data_quality(df)
@@ -170,7 +127,7 @@ def clean_dataset(
             detail=str(error)
         ) from error
 
-    # Step 8: Export cleaned dataset
+    # Export cleaned dataset
     if output_format in ["csv", "xlsx"]:
 
         buffer = export_dataset(
@@ -201,7 +158,7 @@ def clean_dataset(
             }
         )
 
-    # Step 9: Return cleaning preview
+    # Return cleaning preview
     return {
         "message": "Dataset cleaned successfully",
         "filename": filename,

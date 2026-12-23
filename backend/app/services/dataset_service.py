@@ -37,7 +37,7 @@ def generate_dataset_profile(df: pd.DataFrame) -> dict:
         ),
         "categorical_columns": int(
             df.select_dtypes(
-                include=["object", "string", "category"]
+                include=["object", "string", "category", "bool"]
             ).shape[1]
         ),
         "data_types": {
@@ -51,6 +51,8 @@ def generate_dataset_profile(df: pd.DataFrame) -> dict:
     }
 
     return profile
+
+
 def get_dataset_preview(df: pd.DataFrame) -> list:
     """Return the first five rows of the dataset."""
 

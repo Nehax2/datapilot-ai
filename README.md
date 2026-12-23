@@ -2,24 +2,23 @@
 
 ![Python](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
-![Tests](https://img.shields.io/badge/Tests-28%20Passed-brightgreen)
-![Version](https://img.shields.io/badge/Version-0.3.0-blue)
+![Tests](https://img.shields.io/badge/Tests-67%20Passed-brightgreen)
+![Version](https://img.shields.io/badge/Version-0.4.0-blue)
 ![Status](https://img.shields.io/badge/Status-In%20Development-orange)
 
-A data science platform designed to simplify dataset exploration,
-preprocessing, machine learning and intelligent analysis.
+DataPilot is a FastAPI backend for exploring and cleaning CSV and Excel files.
+Upload a dataset, check its quality, compare groups and download a cleaned copy.
+Each request takes its own file, so you can try different cleaning rules on the original.
 
-## Overview
+## What can I learn from a file?
 
-DataPilot brings multiple stages of the data science workflow
-into a single application.
+In a 50-row sample of retail sales, keyboards had the highest average quantity
+(3.57 units across 14 rows). One row lacked a quantity, so the comparison used
+49 rows. Comparing payment methods by city used 45 rows because five lacked
+a city or payment method. In Chennai, Card and UPI tied at 4 of 9 observations each.
 
-The current version supports dataset ingestion, automated
-profiling, statistical analysis, data quality assessment,
-configurable cleaning pipelines and dataset exports.
-
-Future development will introduce machine learning automation,
-interactive visualisations and AI-powered multi-agent workflows.
+DataPilot reports the counts behind each comparison. The insights are generated
+by statistical rules. Machine learning and multi-agent workflows are planned.
 
 ## Features
 
@@ -61,12 +60,26 @@ interactive visualisations and AI-powered multi-agent workflows.
 - Download cleaned Excel files
 - Preview cleaning results
 
+### Exploratory data analysis
+
+- Numerical summaries, skewness, percentiles and histograms
+- Category frequencies, rare values and potential identifiers
+- Pearson and Spearman correlations with paired sample counts
+- Group statistics and cross-tabulations with ties and exclusions
+
+Correlations use finite paired observations and skip constant pairs or pairs with
+fewer than three observations. A high correlation alone cannot establish causation.
+Pair counts grow quadratically with the number of numeric columns, so start with
+small datasets and select relevant columns before uploading wide tables.
+
 ## Architecture
 
 ```mermaid
 flowchart TD
     A[Dataset Upload] --> B[File Validation]
     B --> C[Dataset Processing]
+    C --> O[Exploratory analysis]
+    O --> P[Statistics and rule-based insights]
     C --> D[Statistical Profiling]
     C --> E[Quality Assessment]
     C --> F[Outlier Detection]
@@ -103,6 +116,29 @@ flowchart TD
 | GET | `/health` | Server health check |
 | POST | `/datasets/upload` | Upload and profile datasets |
 | POST | `/datasets/clean` | Clean, preview or export datasets |
+| POST | `/eda/analyze` | Explore distributions, relationships and data quality |
+| POST | `/eda/group-analysis` | Compare a numerical column across categories |
+| POST | `/eda/crosstab` | Compare two categorical columns |
+
+### Try a cross-tabulation
+
+With the server running, paste this example into a second terminal.
+
+```bash
+printf 'City,Payment_Method\nPune,UPI\nPune,Cash\nMumbai,Card\nMumbai,\n' | curl -sS \
+  -F 'file=@-;filename=sales.csv' \
+  -F 'first_column=City' -F 'second_column=Payment_Method' \
+  http://127.0.0.1:8000/eda/crosstab | python -m json.tool
+```
+
+Expect three valid rows, one exclusion and a tie in Pune at 50% each.
+The cross-tabulation endpoint accepts up to 50 distinct values per selected column.
+
+All POST routes accept a multipart `file` up to 10 MiB. For group analysis, add
+`category_column` and `numerical_column` as form fields. The analysis endpoint
+accepts query parameters `bins` (2–100, default 10) and `correlation_threshold`
+(0–0.95, default 0.7). For cleaning, send `config` as JSON text such as
+`{"remove_duplicates":true}` and choose `output_format` of `preview`, `csv` or `xlsx`.
 
 ## Sample Cleaning Results
 
@@ -163,7 +199,9 @@ python -m pytest -v
 | Backend Foundation | 3 |
 | Dataset Upload and Profiling | 9 |
 | Data Cleaning and Exports | 16 |
-| Total | 28 |
+| Exploratory analysis | 27 |
+| EDA and upload regression tests | 12 |
+| **Total** | **67** |
 
 ## Development Roadmap
 
@@ -178,7 +216,7 @@ python -m pytest -v
 - [x] Outlier detection
 - [x] Dataset exports
 - [x] Initial automated test suite
-- [ ] Exploratory data analysis
+- [x] Exploratory data analysis
 - [ ] Interactive dashboards
 - [ ] Automated machine learning
 - [ ] Explainable AI

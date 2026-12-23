@@ -1,12 +1,10 @@
-from zipfile import BadZipFile
 from backend.app.services.data_quality_service import assess_data_quality
 from backend.app.services.recommendation_service import generate_recommendations
 from fastapi import APIRouter, UploadFile, File, HTTPException
-from openpyxl.utils.exceptions import InvalidFileException
 from backend.app.services.outlier_service import detect_all_outliers
 
+from backend.app.api.dataset_io import parse_upload, read_upload
 from backend.app.services.dataset_service import (
-    read_dataset,
     generate_dataset_profile,
     get_dataset_preview,
     generate_statistics,
@@ -20,38 +18,16 @@ router = APIRouter(
     tags=["Datasets"]
 )
 
-MAX_FILE_SIZE = 10 * 1024 * 1024
-
-
 @router.post("/upload")
 def upload_dataset(file: UploadFile = File(...)):
     """Upload a CSV or Excel file and generate its profile."""
 
-    filename = file.filename or ""
-
-    if not filename.lower().endswith((".csv", ".xlsx")):
-        raise HTTPException(
-            status_code=400,
-            detail="Only CSV and XLSX files are supported."
-        )
-
-    contents = file.file.read(MAX_FILE_SIZE + 1)
-
-    if len(contents) > MAX_FILE_SIZE:
-        raise HTTPException(
-            status_code=413,
-            detail="File size exceeds the 10 MB limit."
-        )
-
-    if not contents:
-        raise HTTPException(
-            status_code=400,
-            detail="The uploaded file is empty."
-        )
+    filename, contents = read_upload(file)
+    df = parse_upload(filename, contents)
+    size = len(contents)
+    del contents
 
     try:
-        df = read_dataset(contents, filename)
-
         profile = generate_dataset_profile(df)
         preview = get_dataset_preview(df)
         statistics = generate_statistics(df)
@@ -60,7 +36,7 @@ def upload_dataset(file: UploadFile = File(...)):
         recommendations = generate_recommendations(df)
         outliers = detect_all_outliers(df)
 
-    except (ValueError, BadZipFile, InvalidFileException, KeyError):
+    except ValueError:
         raise HTTPException(
             status_code=400,
             detail="Unable to read the dataset. Check the file format and contents."
@@ -69,7 +45,7 @@ def upload_dataset(file: UploadFile = File(...)):
     return {
         "message": "Dataset uploaded successfully",
         "filename": filename,
-        "file_size_bytes": len(contents),
+        "file_size_bytes": size,
         "profile": profile,
         "preview": preview,
         "statistics": statistics,
