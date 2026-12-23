@@ -1,7 +1,9 @@
 from zipfile import BadZipFile
-
+from backend.app.services.data_quality_service import assess_data_quality
+from backend.app.services.recommendation_service import generate_recommendations
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from openpyxl.utils.exceptions import InvalidFileException
+from backend.app.services.outlier_service import detect_all_outliers
 
 from backend.app.services.dataset_service import (
     read_dataset,
@@ -54,6 +56,9 @@ def upload_dataset(file: UploadFile = File(...)):
         preview = get_dataset_preview(df)
         statistics = generate_statistics(df)
         column_summary = generate_column_summary(df)
+        data_quality = assess_data_quality(df)
+        recommendations = generate_recommendations(df)
+        outliers = detect_all_outliers(df)
 
     except (ValueError, BadZipFile, InvalidFileException, KeyError):
         raise HTTPException(
@@ -68,5 +73,8 @@ def upload_dataset(file: UploadFile = File(...)):
         "profile": profile,
         "preview": preview,
         "statistics": statistics,
-        "column_summary": column_summary
+        "column_summary": column_summary,
+        "data_quality": data_quality,
+        "recommendations": recommendations,
+        "outliers": outliers
     }
