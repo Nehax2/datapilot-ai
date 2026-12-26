@@ -139,3 +139,32 @@ def predict_row(response: Response, key: str = Form(...), inputs: str = Form(...
         raise HTTPException(400, str(exc)) from exc
     except (ArithmeticError, TypeError, RecursionError) as exc:
         raise HTTPException(400, "Check the input values and ranges.") from exc
+
+
+@router.post("/ml/predict/batch", tags=["Machine learning"])
+def predict_batch(response: Response, key: str = Form(...), file: UploadFile = File(...)):
+    import csv
+    from backend.app.ml.batch import batch_predict
+    from backend.app.ml.training import training_slot
+
+    response.headers["Cache-Control"] = "no-store"
+    if not (file.filename or "").lower().endswith(".csv"):
+        raise HTTPException(400, "Choose a CSV file.")
+    limit = 2 * 1024 * 1024
+    content = file.file.read(limit + 1)
+    if len(content) > limit:
+        raise HTTPException(413, "CSV exceeds 2 MiB.")
+    if not training_slot.acquire(blocking=False):
+        raise HTTPException(429, "Another model operation is running. Try again shortly.")
+    try:
+        return batch_predict(key, content)
+    except LookupError as exc:
+        raise HTTPException(410, "Model unavailable. Its session has ended.") from exc
+    except csv.Error as exc:
+        raise HTTPException(400, "Check CSV quoting and field lengths.") from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except (ArithmeticError, TypeError) as exc:
+        raise HTTPException(400, "Check numeric ranges in the CSV.") from exc
+    finally:
+        training_slot.release()

@@ -455,6 +455,7 @@ document.getElementById('train').onclick=async function(){
 
 let redrawEvaluation=()=>{};
 function clearEvaluation(){
+  batchController?.abort();
   scenarioController?.abort();
   finalController?.abort();
   importanceController?.abort();
@@ -639,6 +640,7 @@ function buildFinalTest(panel,data,suggestion,classification,format){
       (better?'The selected model performed better on this split.':'The baseline performed better on this split.'),'comparison');
     node(root,'small','This holdout has been used. Keep the model choice fixed. For further tuning, evaluate on fresh data.');
     buildScenarios(panel,result,same,better);
+    if(!same)buildBatch(panel,result);
   }
 }
 
@@ -801,7 +803,7 @@ function buildScenarios(panel,result,same,better){
       node(card,'strong',format(data.value));
       if(numeric){
         const [low,high]=config.target_range;
-        if(data.value<low||data.value>high)node(card,'p','This prediction falls outside the observed training values for '+name+' ('+format(low)+' to '+format(high)+'). Check whether it is plausible.','caution');
+        if(data.outside_target)node(card,'p','This prediction falls outside the observed training values for '+name+' ('+format(low)+' to '+format(high)+'). Check whether it is plausible.','caution');
       }
       if(data.outside.length)node(card,'p','Outside the training range · '+data.outside.map(displayName).join(', ')+'. This estimate may be unreliable.','caution');
       if(numeric){
@@ -829,6 +831,93 @@ function buildScenarios(panel,result,same,better){
         }
       }
       previous={value:data.value,values};
+    }catch(error){
+      if(!controller.signal.aborted)output.textContent=error.message;
+    }finally{
+      if(!controller.signal.aborted)run.disabled=false;
+    }
+  };
+}
+
+let batchController;
+function exportBatch(filename,records){
+  function cell(value){
+    let s=String(value);
+    // Keep spreadsheet programs from evaluating user-provided text as formulas.
+    if(typeof value==='string' && /^[=+@\-＝＋＠－]/u.test(s.trimStart()) &&
+       !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s))s="'"+s;
+    return '"'+s.replaceAll('"','""')+'"';
+  }
+  const csv=records.map(row=>row.map(cell).join(',')).join('\r\n');
+  const a=document.createElement('a');
+  const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+  a.href=url;
+  a.download=filename;
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+
+function buildBatch(panel,result){
+  const root=node(panel,'section');
+  root.id='batch';
+  const {fields,key}=result.predictor;
+  const target=displayName(result.target);
+  node(root,'h2','Batch predictions · '+target);
+  node(root,'p','Use '+result.selected.name+' to predict new rows. Download the template and replace the example with your data. Keep the column names. Extra columns stay in the download and are ignored by the model.');
+  const actions=node(root,'div',undefined,'actions');
+  const template=node(actions,'button','Download CSV template');
+  template.type='button';
+  template.onclick=()=>exportBatch('DataPilot-template.csv',[fields.map(f=>f.name),fields.map(f=>f.default)]);
+  const file=node(actions,'input');
+  file.type='file';
+  file.accept='.csv';
+  file.setAttribute('aria-label','CSV for batch predictions');
+  const run=node(actions,'button','Predict rows');
+  run.type='button';
+  run.disabled=true;
+  node(root,'small','UTF-8 CSV · Up to 5,000 rows, 100 columns and 2 MiB. Rows with blank inputs, invalid numbers or unknown categories are skipped. This uses the same temporary model as What if?');
+  const output=node(root,'div');
+  output.setAttribute('aria-live','polite');
+  file.onchange=()=>{
+    batchController?.abort();
+    output.replaceChildren();
+    run.disabled=!file.files.length;
+  };
+  run.onclick=async()=>{
+    const upload=file.files[0];
+    if(!upload)return;
+    output.replaceChildren();
+    if(upload.size>2097152){output.textContent='Choose a file of 2 MiB or less.';return;}
+    const controller=new AbortController();
+    batchController=controller;
+    const body=new FormData();
+    body.append('key',key);
+    body.append('file',upload);
+    run.disabled=true;
+    output.textContent='Predicting rows…';
+    try{
+      const response=await fetch('/ml/predict/batch',{method:'POST',body,signal:controller.signal});
+      const data=await response.json();
+      if(controller.signal.aborted)return;
+      if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Check your CSV.');
+      output.replaceChildren();
+      node(output,'p',formatNumber(data.rows.length)+' rows · '+formatNumber(data.ok)+' OK · '+formatNumber(data.warning)+' with warnings · '+formatNumber(data.skipped)+' skipped','comparison');
+      node(output,'small','First '+Math.min(10,data.rows.length)+' rows in file order. The download includes every row and its status.'+(result.task==='classification'?' Class probabilities are fractions from 0 to 1 and may be poorly calibrated.':''));
+      const table=node(node(output,'div',undefined,'evalScroll'),'table');
+      const head=node(node(table,'thead'),'tr');
+      for(const title of ['Row','Predicted '+target,'Status','Notes'])node(head,'th',title).scope='col';
+      const tbody=node(table,'tbody');
+      data.rows.slice(0,10).forEach(([, [value,status,notes]],i)=>{
+        const tr=node(tbody,'tr');
+        node(tr,'th',String(i+1)).scope='row';
+        node(tr,'td',typeof value==='number'?value.toLocaleString('en-US',{maximumSignificantDigits:7}):value||'—');
+        node(tr,'td',status,status==='OK'?'lead':'caution');
+        node(tr,'td',notes||'—');
+      });
+      const save=node(output,'button','Download results CSV');
+      save.type='button';
+      save.onclick=()=>exportBatch('DataPilot-predictions.csv',[data.header,...data.rows.map(([original,scores])=>original.concat(scores))]);
+      node(output,'small','Formula-like text is prefixed with an apostrophe for spreadsheet safety.');
     }catch(error){
       if(!controller.signal.aborted)output.textContent=error.message;
     }finally{

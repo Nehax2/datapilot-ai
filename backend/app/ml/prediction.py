@@ -37,26 +37,32 @@ def register(frame, split, model, baseline):
                                           pipe["encode"].categories_):
             fields.append({"name": name, "kind": "category", "default": str(default),
                            "choices": list(map(str, choices))})
+    bounds = None
+    if columns["task"] == "regression":
+        bounds = [float(split.y_train.min()), float(split.y_train.max())]
     key = token_urlsafe(32)
     timer = Timer(LIFETIME, _expire, args=(key,))
     timer.daemon = True
     with _lock:
         while len(_models) >= LIMIT:
             _models.pop(next(iter(_models)))[-1].cancel()
-        _models[key] = (monotonic()+LIFETIME, fields, split.transformer, model, timer)
+        _models[key] = (monotonic()+LIFETIME, fields, split.transformer, model, bounds, timer)
         timer.start()
     config = {"key": key, "fields": fields}
-    if columns["task"] == "regression":
-        config["target_range"] = [float(split.y_train.min()), float(split.y_train.max())]
+    if bounds:
+        config["target_range"] = bounds
     return config
 
 
-def predict(key, inputs):
+def get_predictor(key):
     with _lock:
         record = _models.get(key)
     if record is None or record[0] <= monotonic():
         raise LookupError("Model unavailable. The session expired or the server restarted.")
-    _, fields, transformer, model, _timer = record
+    return record[1:-1]
+
+
+def validate_row(fields, inputs):
     if not isinstance(inputs, dict) or set(inputs) != {f["name"] for f in fields}:
         raise ValueError("Provide exactly the inputs shown for this model.")
     warnings = []
@@ -74,6 +80,19 @@ def predict(key, inputs):
             raise ValueError(f"Choose a training category for {name}.")
         row[name] = value
 
+    return row, warnings
+
+
+def outside_target(value, bounds):
+    """Ignore numerical noise near a training boundary without rounding scores."""
+    low, high = bounds
+    tolerance = 1e-12 * max(abs(low), abs(high))
+    return bool(value < low - tolerance or value > high + tolerance)
+
+
+def predict(key, inputs):
+    fields, transformer, model, bounds = get_predictor(key)
+    row, warnings = validate_row(fields, inputs)
     with np.errstate(over="raise", invalid="raise"):
         x = transformer.transform(pd.DataFrame([row]))
         value = model.predict(x)[0]
@@ -86,4 +105,5 @@ def predict(key, inputs):
                                       for c, p in zip(model.classes_, probabilities)]}
         if not isfinite(value):
             raise ValueError("Check the input ranges.")
-        return {"value": float(value), "outside": warnings}
+        return {"value": float(value), "outside": warnings,
+                "outside_target": outside_target(value, bounds)}

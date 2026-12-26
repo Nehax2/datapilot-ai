@@ -132,6 +132,15 @@ button:disabled{opacity:.55;cursor:default}
 #scenarios .prob progress{width:100%;min-width:0;accent-color:var(--green)}
 #scenarios details{margin:10px 0}
 #scenarios summary{cursor:pointer;color:var(--soft)}
+#batch{margin-top:26px;padding-top:22px;border-top:1px solid var(--edge);min-width:0}
+#batch .actions{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin:16px 0}
+#batch input{max-width:100%;font:inherit;color:var(--soft)}
+#batch input::file-selector-button{font:inherit;background:var(--bg);color:var(--ink);padding:9px 12px;border:1px solid var(--edge);border-radius:10px;cursor:pointer}
+#batch .actions button:last-child,#batch [aria-live] button{background:var(--orange);color:var(--bg);font-weight:650}
+#batch small{display:block;color:var(--soft);margin:10px 0}
+#batch .evalScroll{overflow:auto;margin:16px 0}
+#batch table{min-width:420px;overflow-wrap:anywhere}
+#batch .caution{color:var(--gold)}
 </style>
 <header><nav><strong>DataPilot</strong><a href="/dashboard">Retail overview</a><button id="mode">Light mode</button></nav></header>
 <main>
