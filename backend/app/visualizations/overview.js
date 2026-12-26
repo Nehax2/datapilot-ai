@@ -313,12 +313,14 @@ function setupTargets(data,filtering){
 
 let previewController;
 function resetPreview(){
+  resetTraining();
   previewController?.abort();
   el('prepared').replaceChildren();
   el('prepare').disabled=el('target').value==='';
   el('prepare').textContent='Preview preprocessing';
 }
 document.getElementById('prepare').onclick=async function(){
+  resetTraining();
   const controller=new AbortController();
   previewController=controller;
   const panel=el('prepared'), form=new FormData();
@@ -334,6 +336,7 @@ document.getElementById('prepare').onclick=async function(){
     const result=await response.json();
     if(controller.signal.aborted)return;
     if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Check the target and filters.');
+    el('training').hidden=false;
     node(panel,'h2','Preprocessing preview · '+displayName(result.target));
     const cards=node(panel,'div',undefined,'prepCounts');
     for(const [label,value] of [['Training rows',result.training_rows],['Test rows',result.test_rows],
@@ -361,6 +364,86 @@ document.getElementById('prepare').onclick=async function(){
     if(!controller.signal.aborted){
       this.disabled=false;
       this.textContent='Preview preprocessing';
+    }
+  }
+};
+
+let trainingController;
+function resetTraining(){
+  trainingController?.abort();
+  el('training').hidden=true;
+  el('results').replaceChildren();
+  el('train').disabled=false;
+  el('train').textContent='Train models';
+}
+
+function renderComparison(panel,data){
+  const classification=data.task==='classification';
+  const primary=classification?'accuracy':'mean absolute error';
+  const format=v=>classification?(100*v).toFixed(2)+'%':v.toLocaleString('en-US',{maximumSignificantDigits:5});
+  const rows=data.models;
+  const baseline=rows[0].metrics[0];
+  const best=rows.slice(1).reduce((a,b)=>
+    (classification?b.metrics[0]>a.metrics[0]:b.metrics[0]<a.metrics[0])?b:a);
+  const gain=(best.metrics[0]-baseline)*(classification?1:-1);
+  panel.replaceChildren();
+  node(panel,'h2','Validation results · '+displayName(data.target));
+  const counts=node(panel,'div',undefined,'prepCounts');
+  for(const [label,n] of [['Fitting rows',data.fit_rows],['Validation rows',data.validation_rows],
+      ['Reserved test rows',data.reserved_rows],['Input features',data.features]]){
+    const card=node(counts,'div');
+    node(card,'small',label);
+    node(card,'b',formatNumber(n));
+  }
+  node(panel,'p',classification?'Higher is better. Accuracy counts correct predictions. Macro F1 gives each class equal weight.':
+    'Lower is better. MAE is the average absolute error. RMSE gives larger errors more weight.');
+  const table=node(panel,'table');
+  table.setAttribute('aria-label','Validation scores');
+  const head=node(node(table,'thead'),'tr');
+  for(const label of classification?['Model','Accuracy','Macro F1']:['Model','MAE','RMSE'])
+    node(head,'th',label).scope='col';
+  const body=node(table,'tbody');
+  for(const model of rows){
+    const row=node(body,'tr');
+    node(row,'th',model.name).scope='row';
+    for(const score of model.metrics)node(row,'td',format(score));
+    if(model===best && gain>0)row.className='lead';
+  }
+  let message='No model improved on the baseline for '+primary+' on this split.';
+  if(gain>0){
+    const amount=classification?(100*gain).toFixed(2)+' percentage points':(100*gain/baseline).toFixed(2)+'%';
+    message=best.name+(classification?' raised accuracy by ':' reduced mean absolute error by ')+amount+' compared with the baseline on this split.';
+  }
+  node(panel,'p',message+' Results can vary across splits.','comparison');
+  node(panel,'small',classification?'The baseline always predicts the most frequent training class.':
+    'The baseline always predicts the median target value from the fitting rows.');
+}
+
+document.getElementById('train').onclick=async function(){
+  const controller=new AbortController();
+  trainingController=controller;
+  const form=new FormData(), panel=el('results');
+  form.append('file',originalFile);
+  form.append('filters',JSON.stringify([...activeFilters]));
+  form.append('target',el('target').value);
+  form.append('task',el('task').value);
+  this.disabled=true;
+  el('prepare').disabled=true;
+  this.textContent='Training…';
+  panel.textContent='Fitting four models and a baseline…';
+  try{
+    const response=await fetch('/ml/train',{method:'POST',body:form,signal:controller.signal});
+    const result=await response.json();
+    if(controller.signal.aborted)return;
+    if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Check the selected target.');
+    renderComparison(panel,result);
+  }catch(error){
+    if(!controller.signal.aborted)panel.textContent=error.message;
+  }finally{
+    if(!controller.signal.aborted){
+      this.disabled=false;
+      this.textContent='Train again';
+      el('prepare').disabled=false;
     }
   }
 };

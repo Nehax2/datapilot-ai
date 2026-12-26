@@ -1,0 +1,57 @@
+"""Temporary model comparison on a validation split inside the training set."""
+import math
+from threading import BoundedSemaphore
+
+from sklearn.dummy import DummyClassifier, DummyRegressor
+from sklearn.ensemble import (GradientBoostingClassifier, GradientBoostingRegressor,
+                              RandomForestClassifier, RandomForestRegressor)
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.metrics import accuracy_score, f1_score, mean_absolute_error, root_mean_squared_error
+from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
+
+from .preprocessing import prepare
+
+training_slot = BoundedSemaphore(1)
+
+
+def candidates(classify):
+    tree = DecisionTreeClassifier if classify else DecisionTreeRegressor
+    forest = RandomForestClassifier if classify else RandomForestRegressor
+    boost = GradientBoostingClassifier if classify else GradientBoostingRegressor
+    if classify:
+        yield "Majority baseline", DummyClassifier(strategy="most_frequent")
+        yield "Logistic regression", LogisticRegression(max_iter=1000, random_state=42)
+    else:
+        yield "Median baseline", DummyRegressor(strategy="median")
+        yield "Linear regression", LinearRegression()
+    yield "Decision tree", tree(max_depth=8, min_samples_leaf=3, random_state=42)
+    yield "Random forest", forest(n_estimators=60, max_depth=12, min_samples_leaf=2,
+                                  random_state=42, n_jobs=1)
+    yield "Gradient boosting", boost(n_estimators=50, max_depth=2, random_state=42)
+
+
+def compare(frame, target, task):
+    if len(frame) > 25000 or frame.size > 500000:
+        raise ValueError("For local training, filter to at most 25,000 rows and 500,000 cells.")
+    outer = prepare(frame, target, task)
+    # Refit every transformation on the inner fitting rows. Never score the final test set here.
+    inner = prepare(frame.loc[outer.y_train.index], target, task)
+    classify = task == "classification"
+    results = []
+    for name, model in candidates(classify):
+        model.fit(inner.train, inner.y_train)
+        predictions = model.predict(inner.test)
+        actual = inner.y_test
+        if classify:
+            metrics = [accuracy_score(actual, predictions),
+                       f1_score(actual, predictions, average="macro", zero_division=0)]
+        else:
+            metrics = [mean_absolute_error(actual, predictions),
+                       root_mean_squared_error(actual, predictions)]
+        if not all(math.isfinite(v) for v in metrics):
+            raise ValueError("Rescale extreme numeric values before training.")
+        results.append({"name": name, "metrics": list(map(float, metrics))})
+    return {"target": outer.summary["target"], "task": task, "models": results,
+            "fit_rows": len(inner.y_train), "validation_rows": len(inner.y_test),
+            "reserved_rows": len(outer.y_test), "excluded_rows": outer.summary["excluded_rows"],
+            "features": inner.summary["output_features"]}

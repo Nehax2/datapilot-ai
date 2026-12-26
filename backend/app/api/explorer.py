@@ -78,3 +78,22 @@ def preview_preprocessing(file: UploadFile = File(...), target: int = Form(...),
         raise HTTPException(400, str(exc)) from exc
     except (FloatingPointError, OverflowError, TypeError) as exc:
         raise HTTPException(400, "Check numeric ranges and mixed column types.") from exc
+
+
+@router.post("/ml/train", tags=["Machine learning"])
+def train_models(file: UploadFile = File(...), target: int = Form(...),
+                 task: str = Form(...), filters: str = Form("[]")):
+    from backend.app.ml.training import compare, training_slot
+
+    if not training_slot.acquire(blocking=False):
+        raise HTTPException(429, "Training is in progress. Try again in a moment.")
+    try:
+        name, content = read_upload(file)
+        frame = parse_upload(name, content)
+        return compare(filter_rows(frame, filters), target, task)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except (ArithmeticError, TypeError) as exc:
+        raise HTTPException(400, "Check numeric ranges and column types before training.") from exc
+    finally:
+        training_slot.release()
