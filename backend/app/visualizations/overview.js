@@ -159,7 +159,7 @@ function setupFilters(data){
   reset.onclick=()=>requestData(originalFile,new Map());
 }
 async function requestData(file,next){
-  const controls=()=>document.querySelectorAll('#upload,#filters select,#resetFilters');
+  const controls=()=>document.querySelectorAll('#upload,#downloadPDF,#filters select,#resetFilters');
   controls().forEach(item=>item.disabled=true);
   el('status').textContent=next?'Updating charts…':'Reading dataset…';
   try{
@@ -190,3 +190,31 @@ async function requestData(file,next){
     if(el('resetFilters'))el('resetFilters').disabled=!activeFilters.size;
   }
 }
+
+// Export the current dashboard snapshot, including its active filters.
+document.getElementById('downloadPDF').onclick=async function(){
+  const form=new FormData();
+  form.append('file',originalFile);
+  form.append('filters',JSON.stringify([...activeFilters]));
+  form.append('selection',JSON.stringify(Object.fromEntries(selected)));
+  const controls=[this,...document.querySelectorAll('#upload,#filters select,#resetFilters')];
+  const enabled=controls.filter(c=>!c.disabled);
+  enabled.forEach(c=>c.disabled=true);
+  this.textContent='Preparing PDF…';
+  try{
+    const response=await fetch('/visualizations/report',{method:'POST',body:form});
+    if(!response.ok||!response.headers.get('content-type')?.includes('application/pdf'))
+      throw Error('Export failed. Check that ReportLab is installed and try again.');
+    const url=URL.createObjectURL(await response.blob());
+    const link=document.createElement('a');
+    link.href=url;
+    link.download='DataPilot-report.pdf';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+    el('status').textContent='PDF ready.';
+  }catch(error){el('status').textContent=error.message;}
+  finally{
+    this.textContent='Download PDF';
+    enabled.forEach(c=>c.disabled=false);
+  }
+};

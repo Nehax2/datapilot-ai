@@ -42,3 +42,21 @@ def explore_upload(file: UploadFile = File(...), filters: str = Form("[]")):
 def overview_script():
     script = Path(__file__).resolve().parents[1] / "visualizations" / "overview.js"
     return Response(script.read_text(encoding="utf-8"), media_type="application/javascript")
+
+
+@router.post("/visualizations/report", response_class=Response)
+def download_report(file: UploadFile = File(...), filters: str = Form("[]"),
+                    selection: str = Form("{}")):
+    from backend.app.visualizations.pdf_report import make_report
+
+    name, content = read_upload(file)
+    frame = parse_upload(name, content)
+    try:
+        subset = filter_rows(frame, filters)
+        pdf = make_report(name, frame, subset, filters, selection)
+    except (ValueError, OverflowError, RecursionError) as exc:
+        raise HTTPException(400, "Check your dataset, filters and chart selections.") from exc
+    return Response(pdf, media_type="application/pdf", headers={
+        "Content-Disposition": 'attachment; filename="DataPilot-report.pdf"',
+        "Cache-Control": "no-store",
+    })

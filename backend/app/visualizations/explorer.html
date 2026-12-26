@@ -34,7 +34,7 @@ main{overflow-wrap:anywhere}#status{color:var(--orange)}[hidden]{display:none!im
 #stats div:nth-child(2) b{color:var(--orange)}
 #finding{border-left:3px solid var(--orange);padding:4px 14px;margin:12px 0 18px}
 #finding strong{display:block;font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--orange);margin-bottom:4px}
-#switcher{display:flex;gap:6px;margin:18px 0}
+#downloadPDF{margin-left:auto;color:var(--orange);border-color:currentColor}#switcher{display:flex;flex-wrap:wrap;gap:6px;margin:18px 0}
 #switcher button[aria-pressed=true]{background:var(--orange);color:var(--bg);font-weight:650}
 #metrics,#panels{display:grid;gap:16px;margin-bottom:16px;grid-template-columns:repeat(4,minmax(0,1fr))}
 #metrics div{background:var(--card);border:1px solid var(--edge);border-radius:16px;padding:15px 20px}
@@ -73,7 +73,7 @@ button:disabled{opacity:.55;cursor:default}
 <input id="file" data-endpoint="/visualizations/explore" type="file" accept=".xlsx,.csv" hidden><button id="upload">Upload dataset</button></div>
 </section>
 <div id="status" role="status"></div>
-<div id="switcher" hidden><button id="overviewTab">Dashboard</button><button id="chartsTab">Chart explorer</button></div>
+<div id="switcher" hidden><button id="overviewTab">Dashboard</button><button id="chartsTab">Chart explorer</button><button id="downloadPDF">Download PDF</button></div>
 <div id="filters" role="group" aria-label="Dataset filters" hidden></div>
 <div id="overview" hidden><div id="metrics"></div><div id="panels"></div></div>
 <div id="layout" hidden>
