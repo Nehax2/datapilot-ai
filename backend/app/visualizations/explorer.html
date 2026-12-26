@@ -34,6 +34,28 @@ main{overflow-wrap:anywhere}#status{color:var(--orange)}[hidden]{display:none!im
 #stats div:nth-child(2) b{color:var(--orange)}
 #finding{border-left:3px solid var(--orange);padding:4px 14px;margin:12px 0 18px}
 #finding strong{display:block;font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--orange);margin-bottom:4px}
+#switcher{display:flex;gap:6px;margin:18px 0}
+#switcher button[aria-pressed=true]{background:var(--orange);color:var(--bg);font-weight:650}
+#metrics,#panels{display:grid;gap:16px;margin-bottom:16px;grid-template-columns:repeat(4,minmax(0,1fr))}
+#metrics div{background:var(--card);border:1px solid var(--edge);border-radius:16px;padding:15px 20px}
+#metrics b{display:block;font-size:26px;letter-spacing:-.04em}
+#metrics div:nth-child(3) b{color:var(--green)}
+#panels{grid-template-columns:repeat(2,minmax(0,1fr))}
+#panels article{display:flex;flex-direction:column}
+#panels article:only-child{grid-column:1/-1}
+#panels select{background:var(--bg);color:var(--ink);font:inherit;border:1px solid var(--edge);border-radius:10px;padding:6px;max-width:100%;min-width:0}
+#panels h2{font-size:19px}
+#panels header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border:none}
+#panels small{margin:8px 0}
+#panels p{border-left:3px solid var(--orange);padding-left:12px;color:var(--ink);font-size:14px}
+#panels button{margin-top:auto;align-self:start;color:var(--orange);font-size:14px}
+.mini{height:212px;min-width:0}
+.ranks{display:flex;flex-direction:column;justify-content:space-evenly;gap:7px;min-height:212px}
+.rank{display:flex;justify-content:space-between;gap:12px;font-size:14px}
+.track{background:var(--edge);height:10px;border-radius:8px;margin-top:5px}
+.track div{height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--gold),var(--orange))}
+.quality .track div{background:var(--gold)}
+@media(max-width:760px){#metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#panels{grid-template-columns:minmax(0,1fr)}#metrics div{padding:12px}}
 </style>
 <header><nav><strong>DataPilot</strong><a href="/dashboard">Retail overview</a><button id="mode">Light mode</button></nav></header>
 <main>
@@ -45,12 +67,15 @@ main{overflow-wrap:anywhere}#status{color:var(--orange)}[hidden]{display:none!im
 <input id="file" type="file" accept=".xlsx,.csv" hidden><button id="upload">Upload dataset</button></div>
 </section>
 <div id="status" role="status"></div>
+<div id="switcher" hidden><button id="overviewTab">Dashboard</button><button id="chartsTab">Chart explorer</button></div>
+<div id="overview" hidden><div id="metrics"></div><div id="panels"></div></div>
 <div id="layout" hidden>
 <aside><h2 id="heading">Charts</h2><div id="choices"></div></aside>
 <article><button id="boxView" hidden></button><button id="view" hidden></button><h2 id="title"></h2><p id="reason"></p><div id="stats" hidden></div><div id="chart"></div><div id="finding" aria-live="polite"><strong>Key insight</strong><span id="insight"></span></div><div id="note"></div></article>
 </div>
 <p id="skipped"></p>
 </main>
+<script src="/explore/overview.js"></script>
 <script>
 const el=id=>document.getElementById(id);
 for(let i=0;i<38;i++){
@@ -263,12 +288,14 @@ function render(data){
   el('skipped').textContent=(excluded.length?'Skipped for individual charts: '+excluded.map(c=>c.name+' ('+c.role.replaceAll('_',' ')+')').join(', ')+'. ':'')+
     (data.pair_search_limited?'Scatter plots use the first eight numeric columns.':'');
   el('status').textContent=items.length?'':'No suitable charts. Try columns with more variation.';
-  if(items.length)draw(0);
+  current=0;
+  startOverview(data);
 }
 el('mode').onclick=()=>{
   const light=document.body.classList.toggle('light');
   el('mode').textContent=light?'Dark mode':'Light mode';
-  if(report?.recommendations.length)draw(current);
+  if(!el('overview').hidden)paintOverview();
+  else if(report?.recommendations.length)draw(current);
 };
 el('upload').onclick=()=>el('file').click();
 el('file').onchange=async event=>{

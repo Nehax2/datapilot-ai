@@ -71,4 +71,27 @@ def explore(frame: pd.DataFrame) -> dict:
             spec["insight"] = scatter_insight(spec)
         if kind in {"bar", "missing_values"}:
             spec["insight"] = count_insight(spec, len(frame))
-    return {**report, "rows": len(frame), "missing": sum(missing.values())}
+    total = sum(missing.values())
+    return {**report, "rows": len(frame), "missing": total,
+            "dashboard": dashboard_summary(frame, report["recommendations"], total)}
+
+
+def dashboard_summary(frame, recommendations, missing):
+    """Group existing chart indices so no observations are sent twice."""
+    groups = {}
+    for kind in ("bar", "histogram", "scatter", "missing_values"):
+        indices = [i for i, item in enumerate(recommendations) if item["chart"] == kind]
+        if kind == "scatter":
+            def priority(i):
+                pair = recommendations[i]
+                r = pair["pearson"]
+                return (r is not None, pair["valid"] >= 30,
+                        abs(r) if r is not None else 0, pair["valid"])
+            indices.sort(key=priority, reverse=True)
+        if indices:
+            groups[kind] = indices
+    return {
+        "completeness": 100 * (frame.size - missing) / frame.size,
+        "duplicate_rows": int(frame.duplicated().sum()),
+        "groups": groups,
+    }

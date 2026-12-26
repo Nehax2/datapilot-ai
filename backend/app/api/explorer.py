@@ -30,3 +30,9 @@ def explore_upload(file: UploadFile = File(...)):
         return {"filename": name, **explore(frame)}
     except (ValueError, OverflowError) as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@router.get("/explore/overview.js", include_in_schema=False)
+def overview_script():
+    script = Path(__file__).resolve().parents[1] / "visualizations" / "overview.js"
+    return Response(script.read_text(encoding="utf-8"), media_type="application/javascript")
