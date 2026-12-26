@@ -32,9 +32,17 @@ function startOverview(data,filtering,detail){
     node(metric,'small',label);
     node(metric,'b',value);
   }
-  showPage(!detail);
+  const stayOnML=filtering&&!el('ml').hidden;
+  setupTargets(data,filtering);
+  el('mlTab').onclick=showTargets;
+  if(stayOnML)showTargets();
+  else showPage(!detail);
 }
 function showPage(overview){
+  el('ml').hidden=true;
+  el('mlTab').setAttribute('aria-pressed','false');
+  el('downloadPDF').hidden=false;
+  el('skipped').hidden=false;
   el('overview').hidden=!overview;
   el('layout').hidden=overview;
   el('overviewTab').setAttribute('aria-pressed',String(overview));
@@ -242,3 +250,61 @@ document.getElementById('downloadPDF').onclick=async function(){
     enabled.forEach(c=>c.disabled=false);
   }
 };
+
+
+function showTargets(){
+  for(const id of ['overview','layout','downloadPDF','skipped'])el(id).hidden=true;
+  for(const id of ['overviewTab','chartsTab'])el(id).setAttribute('aria-pressed','false');
+  el('ml').hidden=false;
+  el('mlTab').setAttribute('aria-pressed','true');
+  document.querySelector('h1').textContent='Machine learning';
+}
+
+function setupTargets(data,filtering){
+  const target=el('target'), task=el('task'), output=el('prediction');
+  const prior=filtering?target.value:'', previousTask=filtering?task.value:'';
+  const omitted=el('omitted').querySelector('ul');
+  omitted.replaceChildren();
+  target.replaceChildren(new Option('Choose a column',''));
+  data.targets.forEach((item,i)=>{
+    if(item.tasks.length)target.add(new Option(item.name,String(i)));
+    else node(omitted,'li',item.name+' — '+item.reason);
+  });
+  el('omitted').hidden=!omitted.children.length;
+  target.disabled=target.options.length===1;
+  if(prior && data.targets[prior]?.tasks.length)target.value=prior;
+  function describe(){
+    output.replaceChildren();
+    const item=data.targets[target.value];
+    if(!item){
+      node(output,'p',target.disabled?'No eligible targets. Try resetting filters or uploading another dataset.':
+        'Select a column to see the suggested task and available rows.');
+      return;
+    }
+    const classification=task.value==='classification';
+    const title=classification?(item.distinct===2?'Binary classification':'Multiclass classification'):'Regression';
+    node(output,'b',title+' · '+(classification?'Predict a category':'Predict a number'));
+    node(output,'p',item.reason);
+    node(output,'p',formatNumber(item.valid)+' of '+formatNumber(data.rows)+' rows have usable target values · '+
+      formatNumber(item.distinct)+' distinct values · '+formatNumber(item.excluded)+' excluded');
+    if(classification)node(output,'p','Smallest class has '+count(item.smallest,'row')+
+      (item.smallest<5?'. Some classes may be too small for reliable evaluation.':'.'));
+    if(item.valid<30)node(output,'p','Small sample. Model evaluation may be unreliable.');
+    if(!data.targets.some(other=>other!==item && other.tasks.length))
+      node(output,'p','No other eligible columns are available as predictors.');
+  }
+  function refresh(preferred){
+    const item=data.targets[target.value];
+    task.replaceChildren();
+    for(const kind of item?.tasks||[]){
+      const label=kind==='regression'?'Regression':'Classification';
+      task.add(new Option(label+(kind===item.tasks[0]?' (suggested)':''),kind));
+    }
+    if(item?.tasks.includes(preferred))task.value=preferred;
+    task.disabled=task.options.length<2;
+    describe();
+  }
+  target.onchange=()=>refresh('');
+  task.onchange=describe;
+  refresh(previousTask);
+}
