@@ -102,6 +102,19 @@ function rankBars(spec,plot,caption){
     node(track,'div').style.width=(100*n/rows[0][1])+'%';
   }
 }
+const boxExplanation='Each box shows the middle 50%. The line marks the median and whiskers show the full range.';
+function renderGroups(plot,{key,measure,groups},layout,color,detail){
+  const values=k=>groups.map(g=>g[k]);
+  const ticks=groups.map(g=>safe(g.level)+'<br>n='+formatNumber(g.count));
+  Object.assign(layout.xaxis,{type:'category',title:{text:safe(displayName(key))},
+    tickmode:'linear',dtick:1});
+  layout.yaxis.title={text:safe(displayName(measure))};
+  layout.showlegend=false;
+  const trace={type:'box',orientation:'v',x:ticks,q1:values('q1'),median:values('median'),
+    q3:values('q3'),lowerfence:values('minimum'),upperfence:values('maximum'),boxpoints:false,
+    line:{color:color('green'),width:2},name:safe(displayName(measure))};
+  return Plotly.react(plot,[trace],layout,{responsive:true,displaylogo:false,displayModeBar:detail?'hover':false});
+}
 function miniChart(spec,plot,caption){
   const scatter=spec.chart==='scatter';
   const css=getComputedStyle(document.body), color=k=>css.getPropertyValue('--'+k).trim();
@@ -113,6 +126,10 @@ function miniChart(spec,plot,caption){
     xaxis:{...axis,showgrid:false},yaxis:{...axis}};
   let trace;
   if(scatter){
+    if(spec.grouped){
+      caption.textContent+=' · Grouped boxes · Whiskers show the full range';
+      return renderGroups(plot,spec.grouped,layout,color,false);
+    }
     if(spec.valid>spec.x.length)caption.textContent+=' · '+formatNumber(spec.x.length)+' shown';
     if(spec.pearson!=null)caption.textContent+=' · Pearson '+spec.pearson.toFixed(3);
     layout.xaxis.title={text:safe(displayName(spec.columns[0]))};
@@ -196,7 +213,14 @@ document.getElementById('downloadPDF').onclick=async function(){
   const form=new FormData();
   form.append('file',originalFile);
   form.append('filters',JSON.stringify([...activeFilters]));
-  form.append('selection',JSON.stringify(Object.fromEntries(selected)));
+  const snapshot=Object.fromEntries(selected);
+  if(!el('layout').hidden){
+    // The explorer prepends a heatmap, so resolve the original API index by identity.
+    const active=report.recommendations[current];
+    const index=source.recommendations.indexOf(active);
+    if(index>=0)snapshot[active.chart]=index;
+  }
+  form.append('selection',JSON.stringify(snapshot));
   const controls=[this,...document.querySelectorAll('#upload,#filters select,#resetFilters')];
   const enabled=controls.filter(c=>!c.disabled);
   enabled.forEach(c=>c.disabled=true);

@@ -24,6 +24,25 @@ def box_summary(values: np.ndarray) -> dict:
     }
 
 
+def grouped_boxes(pair):
+    """Compare a few numeric levels against a more varied measurement."""
+    if len(pair) < 30:
+        return None
+    for key, measure in (pair.columns, pair.columns[::-1]):
+        if not (2 <= pair[key].nunique() <= 10 < pair[measure].nunique()):
+            continue
+        groups = []
+        for level, values in pair.groupby(key, sort=True)[measure]:
+            if len(values) < 4:
+                return None
+            q1, median, q3 = np.percentile(values.to_numpy(dtype=float), [25, 50, 75])
+            groups.append(dict(level=str(level), count=len(values), minimum=float(values.min()),
+                               q1=float(q1), median=float(median), q3=float(q3),
+                               maximum=float(values.max())))
+        return dict(key=key, measure=measure, groups=groups)
+    return None
+
+
 def explore(frame: pd.DataFrame) -> dict:
     if len(frame.columns) > 100:
         raise ValueError("Choose up to 100 columns for the interactive explorer.")
@@ -64,6 +83,9 @@ def explore(frame: pd.DataFrame) -> dict:
                 ("spearman", x.rank().corr(y.rank())),
             ):
                 spec[method] = round(float(value), 6) if np.isfinite(value) else None
+            grouped = grouped_boxes(pair)
+            if grouped:
+                spec["grouped"] = grouped
             if valid > 1500:
                 pair = pair.sample(1500, random_state=42)
             spec.update(x=pair.iloc[:, 0].astype(float).tolist(),

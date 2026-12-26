@@ -124,7 +124,40 @@ class Report:
             self.y -= 17
         self.paragraph(spec["insight"])
 
+    def grouped_plot(self, spec):
+        data = spec["grouped"]
+        groups = data["groups"]
+        self.space(270)
+        self.heading(f"{label(data['measure'])} by {label(data['key'])}")
+        self.text(LEFT, self.y, f"{spec['valid']:,} complete pairs. Boxes show the middle 50%. "
+                  "Orange marks the median. Whiskers span the full range.", 9, MUTED)
+        low = min(g["minimum"] for g in groups)
+        high = max(g["maximum"] for g in groups)
+        bottom = self.y - 128
+        for i in range(3):
+            y = bottom + 55*i
+            self.rect(100, y, 450, .6, RULE)
+            self.text(92, y-3, number(low+(high-low)*i/2), 8, MUTED, width=56, right=True)
+        step = 450 / len(groups)
+        w = min(56, step*.55)
+        for i, group in enumerate(groups):
+            x = 100 + step*(i+.5)
+            a, q1, med, q3, b = [bottom + 110*(group[k]-low)/(high-low)
+                                 for k in ("minimum", "q1", "median", "q3", "maximum")]
+            self.rect(x-.5, a, 1, b-a, GREEN)
+            for y in (a, b):
+                self.rect(x-w/4, y, w/2, 1, GREEN)
+            self.rect(x-w/2, q1, w, q3-q1, GREEN)
+            self.rect(x-w/2, med-1, w, 2, ORANGE)
+            for j, text in enumerate((group["level"], f"n={group['count']:,}")):
+                offset = min(step*.7, self.c.stringWidth(text, "Helvetica", 8))/2
+                self.text(x-offset, bottom-13-11*j, text, 8, MUTED, width=step*.7)
+        self.y = bottom-35
+        self.paragraph(spec["insight"])
+
     def plot(self, spec):
+        if spec.get("grouped"):
+            return self.grouped_plot(spec)
         scatter = spec["chart"] == "scatter"
         self.space(270)
         self.heading(" vs ".join(map(label, spec["columns"])))
@@ -177,7 +210,7 @@ class Report:
                 self.text(RIGHT-6-75*(len(values)-2-i), self.y-14, value, 9, PAPER if bold else GREEN,
                           bold, width=70, right=True)
             self.y -= 21
-        self.space(86)
+        self.space(61 + 21*len(rows) if len(rows) <= 28 else 86)
         header()
         for values in rows:
             if self.y < 76:

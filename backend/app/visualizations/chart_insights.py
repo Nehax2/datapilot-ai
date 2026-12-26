@@ -53,6 +53,10 @@ def scatter_insight(spec):
     if abs(r) < 0.1:
         return "There is little linear association in these rows. A curved pattern is still possible."
     x, y = (key.replace("_", " ") for key in spec["columns"])
+    if abs(r) < 0.3:
+        sign = "positive" if r > 0 else "negative"
+        return (f"{x} and {y} show a weak {sign} linear association "
+                f"(Pearson r = {r:.3f} across {n:,} complete pairs). This does not establish causation.")
     direction = "higher" if r > 0 else "lower"
     return (f"Higher values of {x} tend to occur with {direction} values of {y} "
             f"across {n:,} complete pairs. This does not establish causation.")

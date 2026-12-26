@@ -125,6 +125,7 @@ function drawMatrix(spec,color){
     message=leaders.length>1
       ? leaders.length+' pairs tie for the largest absolute '+title+' correlation ('+best.toFixed(3)+').'
       : names+' have '+(pairs.length>1?'the strongest':'a')+' '+title+' correlation among the displayed pairs ('+pair[method].toFixed(3)+' across '+pair.valid.toLocaleString('en-US')+' complete rows).';
+    if(best<0.1)message='All displayed correlations between different columns are close to zero. '+message;
     if(leaders.some(s=>s.valid<30))message+=' Interpret small samples cautiously.';
   }
   el('insight').textContent=message;
@@ -221,6 +222,14 @@ function draw(index){
     paper_bgcolor:color('card'),plot_bgcolor:color('card'),barcornerradius:hist?0:9,
     xaxis:{...axis,type:hist||scatter?'linear':'category',showgrid:false,title:{text:missing?'Column':safe(displayName(spec.columns[0]))}},
     yaxis:{...axis,title:{text:scatter?safe(displayName(spec.columns[1])):'Rows'},rangemode:scatter?'normal':'tozero'}};
+  if(spec.grouped){
+    el('reason').textContent=boxExplanation;
+    el('note').textContent=formatNumber(spec.valid)+' complete pairs · Pearson '+(spec.pearson?.toFixed(3)??'undefined')+
+      ' · Spearman '+(spec.spearman?.toFixed(3)??'undefined');
+    el('chart').style.height='365px';
+    layout.height=365;
+    return renderGroups(el('chart'),spec.grouped,layout,color,true);
+  }
   if(showingBox)return drawBox(spec,layout,color);
   const trace={type:scatter?'scatter':'bar',mode:'markers',y:spec.y,
     marker:{color:color(scatter?'green':missing?'gold':'orange'),size:11,opacity:.9}};
@@ -288,7 +297,7 @@ function render(data,filtering=false){
   items.forEach((spec,i)=>{
     const button=document.createElement('button'), caption=document.createElement('small');
     button.textContent=spec.chart==='heatmap'?'Correlation heatmap':spec.chart==='missing_values'?'Missing values':spec.columns.map(displayName).join(' × ');
-    caption.textContent=spec.points?'Dots / histogram':spec.chart==='missing_values'?'Data quality':labels[spec.chart];
+    caption.textContent=spec.grouped?'Grouped box plots':spec.points?'Dots / histogram':spec.chart==='missing_values'?'Data quality':labels[spec.chart];
     button.append(caption);
     button.onclick=()=>draw(i);
     el('choices').append(button);
