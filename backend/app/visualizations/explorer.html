@@ -42,7 +42,7 @@ main{overflow-wrap:anywhere}#status{color:var(--orange)}[hidden]{display:none!im
 #metrics div:nth-child(3) b{color:var(--green)}
 #panels{grid-template-columns:repeat(2,minmax(0,1fr))}
 #panels article{display:flex;flex-direction:column}
-#panels article:only-child{grid-column:1/-1}
+#panels article:last-child:nth-child(odd){grid-column:1/-1}
 #panels select{background:var(--bg);color:var(--ink);font:inherit;border:1px solid var(--edge);border-radius:10px;padding:6px;max-width:100%;min-width:0}
 #panels h2{font-size:19px}
 #panels header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border:none}
@@ -56,6 +56,12 @@ main{overflow-wrap:anywhere}#status{color:var(--orange)}[hidden]{display:none!im
 .track div{height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--gold),var(--orange))}
 .quality .track div{background:var(--gold)}
 @media(max-width:760px){#metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#panels{grid-template-columns:minmax(0,1fr)}#metrics div{padding:12px}}
+#filters{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;background:var(--card);border:1px solid var(--edge);border-radius:16px;padding:14px 18px}
+#filters label{display:grid;gap:4px;font-size:13px;color:var(--soft);max-width:100%;min-width:0}
+#filters select{background:var(--bg);color:var(--ink);border:1px solid var(--edge);border-radius:9px;padding:7px 12px;font:inherit;font-size:15px;max-width:100%;min-width:0}
+#filters output{margin-left:auto;color:var(--green);font-weight:600}
+#filters button{font-size:14px;color:var(--orange)}
+button:disabled{opacity:.55;cursor:default}
 </style>
 <header><nav><strong>DataPilot</strong><a href="/dashboard">Retail overview</a><button id="mode">Light mode</button></nav></header>
 <main>
@@ -64,10 +70,11 @@ main{overflow-wrap:anywhere}#status{color:var(--orange)}[hidden]{display:none!im
 <circle cx="428" cy="73" r="47" fill="var(--green)" opacity=".65"/>
 <g id="waves"></g></svg>
 <div><h1>Chart explorer</h1><p id="summary">Explore a CSV or Excel file. Choose up to 100 columns and 10 MiB.</p>
-<input id="file" type="file" accept=".xlsx,.csv" hidden><button id="upload">Upload dataset</button></div>
+<input id="file" data-endpoint="/visualizations/explore" type="file" accept=".xlsx,.csv" hidden><button id="upload">Upload dataset</button></div>
 </section>
 <div id="status" role="status"></div>
 <div id="switcher" hidden><button id="overviewTab">Dashboard</button><button id="chartsTab">Chart explorer</button></div>
+<div id="filters" role="group" aria-label="Dataset filters" hidden></div>
 <div id="overview" hidden><div id="metrics"></div><div id="panels"></div></div>
 <div id="layout" hidden>
 <aside><h2 id="heading">Charts</h2><div id="choices"></div></aside>
@@ -261,11 +268,13 @@ function draw(index){
   layout.height=dots?240:365;
   Plotly.react('chart',[trace],layout,{responsive:true,displaylogo:false,toImageButtonOptions:{format:'png',filename:'datapilot-chart'}});
 }
-function render(data){
+function render(data,filtering=false){
+  const previous=filtering && !el('layout').hidden ? report.recommendations[current] : null;
+  const wasBox=boxViews.has(current), wasHist=histogramViews.has(current);
   histogramViews.clear();
   boxViews.clear();
   report=data;
-  method='pearson';
+  if(!filtering)method='pearson';
   const items=data.recommendations.slice();
   const numeric=data.columns.filter(c=>c.role==='numeric').slice(0,8).map(c=>c.name);
   if(items.some(s=>s.chart==='scatter')){
@@ -289,7 +298,16 @@ function render(data){
     (data.pair_search_limited?'Scatter plots use the first eight numeric columns.':'');
   el('status').textContent=items.length?'':'No suitable charts. Try columns with more variation.';
   current=0;
-  startOverview(data);
+  if(previous && items.length){
+    const index=items.findIndex(s=>s.chart===previous.chart &&
+      (['heatmap','missing_values'].includes(s.chart)||JSON.stringify(s.columns)===JSON.stringify(previous.columns)));
+    if(index>=0){
+      current=index;
+      if(wasBox)boxViews.add(index);
+      if(wasHist)histogramViews.add(index);
+    }
+  }
+  startOverview(data,filtering,Boolean(previous && items.length));
 }
 el('mode').onclick=()=>{
   const light=document.body.classList.toggle('light');
@@ -298,19 +316,9 @@ el('mode').onclick=()=>{
   else if(report?.recommendations.length)draw(current);
 };
 el('upload').onclick=()=>el('file').click();
-el('file').onchange=async event=>{
+el('file').onchange=event=>{
   const file=event.target.files[0];
-  if(!file)return;
-  const form=new FormData();
-  form.append('file',file);
-  el('upload').disabled=true;
-  el('status').textContent='Reading dataset…';
-  try{
-    const response=await fetch('/visualizations/explore',{method:'POST',body:form});
-    const data=await response.json();
-    if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Check your file.');
-    render(data);
-  }catch(error){el('status').textContent=error.message;}
-  finally{el('upload').disabled=false;event.target.value='';}
+  event.target.value='';
+  if(file)requestData(file,null);
 };
 </script></html>

@@ -1,11 +1,13 @@
 from pathlib import Path
 
-from fastapi import APIRouter, File, HTTPException, Response, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import HTMLResponse
 from plotly.offline import get_plotlyjs
 
 from backend.app.api.dataset_io import parse_upload, read_upload
 from backend.app.visualizations.explorer import explore
+
+from backend.app.visualizations.filters import filter_options, filter_rows
 
 router = APIRouter(tags=["Visualisations"])
 
@@ -23,11 +25,15 @@ def plotly_bundle():
 
 
 @router.post("/visualizations/explore")
-def explore_upload(file: UploadFile = File(...)):
+def explore_upload(file: UploadFile = File(...), filters: str = Form("[]")):
     name, content = read_upload(file)
     frame = parse_upload(name, content)
     try:
-        return {"filename": name, **explore(frame)}
+        subset = filter_rows(frame, filters)
+        result = explore(subset)
+        if len(subset) == len(frame):
+            result["filter_options"] = filter_options(frame, result["columns"])
+        return {"filename": name, "total_rows": len(frame), **result}
     except (ValueError, OverflowError) as exc:
         raise HTTPException(400, str(exc)) from exc
 

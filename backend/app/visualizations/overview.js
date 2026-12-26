@@ -9,10 +9,15 @@ function node(parent, tag, text, cls){
   parent.append(item);
   return item;
 }
-function startOverview(data){
+function startOverview(data,filtering,detail){
+  const prior=new Map();
+  if(filtering)for(const [kind,i] of selected)prior.set(kind,JSON.stringify(source.recommendations[i].columns));
   source=data;
   selected.clear();
-  for(const [kind,ids] of Object.entries(data.dashboard.groups))selected.set(kind,ids[0]);
+  for(const [kind,ids] of Object.entries(data.dashboard.groups)){
+    const match=ids.find(i=>JSON.stringify(data.recommendations[i].columns)===prior.get(kind));
+    selected.set(kind,match??ids[0]);
+  }
   el('switcher').hidden=false;
   el('chartsTab').disabled=!data.recommendations.length;
   el('chartsTab').onclick=()=>showPage(false);
@@ -27,7 +32,7 @@ function startOverview(data){
     node(metric,'small',label);
     node(metric,'b',value);
   }
-  showPage(true);
+  showPage(!detail);
 }
 function showPage(overview){
   el('overview').hidden=!overview;
@@ -47,6 +52,8 @@ function paintOverview(){
   const panels=el('panels');
   panels.querySelectorAll('.js-plotly-plot').forEach(p=>Plotly.purge(p));
   panels.replaceChildren();
+  // Let the grid settle before Plotly measures any card.
+  const updates=[];
   const titles={bar:'Category breakdown',histogram:'Distribution',scatter:'Relationship',missing_values:'Missing values'};
   for(const [kind,indices] of Object.entries(source.dashboard.groups)){
     const card=node(panels,'article'), head=node(card,'header');
@@ -76,8 +83,9 @@ function paintOverview(){
       if(kind==='bar'||kind==='missing_values')rankBars(spec,plot,caption);
       else miniChart(spec,plot,caption);
     }
-    update();
+    updates.push(update);
   }
+  for(const update of updates)update();
 }
 function rankBars(spec,plot,caption){
   const quality=spec.chart==='missing_values';
@@ -121,4 +129,64 @@ function miniChart(spec,plot,caption){
     if(Math.max(...spec.y)<=10)layout.yaxis.dtick=1;
   }
   Plotly.react(plot,[trace],layout,{responsive:true,displayModeBar:false});
+}
+
+// Keep the original File in this tab only. Each request starts from all rows.
+let originalFile, unfiltered;
+let activeFilters=new Map();
+function setupFilters(data){
+  const container=el('filters');
+  container.replaceChildren();
+  container.hidden=!data.filter_options.length;
+  for(const field of data.filter_options){
+    const label=node(container,'label',displayName(field.name));
+    const select=node(label,'select');
+    select.dataset.column=field.column;
+    select.setAttribute('aria-label','Filter '+displayName(field.name));
+    node(select,'option','All values').value='';
+    field.values.forEach((name,i)=>node(select,'option',name==='All values'||name==='(Missing)'?'"'+name+'"':name).value=i);
+    if(field.missing)node(select,'option','(Missing)').value=-1;
+    select.onchange=()=>{
+      const next=new Map(activeFilters);
+      if(select.value==='')next.delete(field.column);
+      else next.set(field.column,Number(select.value));
+      requestData(originalFile,next);
+    };
+  }
+  node(container,'output').id='scope';
+  const reset=node(container,'button','Reset filters');
+  reset.id='resetFilters';
+  reset.onclick=()=>requestData(originalFile,new Map());
+}
+async function requestData(file,next){
+  const controls=()=>document.querySelectorAll('#upload,#filters select,#resetFilters');
+  controls().forEach(item=>item.disabled=true);
+  el('status').textContent=next?'Updating charts…':'Reading dataset…';
+  try{
+    let data=unfiltered;
+    if(!next||next.size){
+      const form=new FormData();
+      form.append('file',file);
+      if(next)form.append('filters',JSON.stringify([...next]));
+      const response=await fetch(el('file').dataset.endpoint,{method:'POST',body:form});
+      data=await response.json();
+      if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Check your file.');
+    }
+    if(!next){
+      originalFile=file;
+      unfiltered=data;
+      setupFilters(data);
+    }
+    activeFilters=next||new Map();
+    render(data,Boolean(next));
+    el('scope').textContent=formatNumber(data.rows)+' of '+formatNumber(data.total_rows)+' rows';
+  }catch(error){
+    el('status').textContent=error.message;
+  }finally{
+    controls().forEach(item=>item.disabled=false);
+    for(const field of document.querySelectorAll('#filters select')){
+      field.value=activeFilters.get(Number(field.dataset.column))??'';
+    }
+    if(el('resetFilters'))el('resetFilters').disabled=!activeFilters.size;
+  }
 }
