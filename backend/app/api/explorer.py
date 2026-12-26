@@ -168,3 +168,18 @@ def predict_batch(response: Response, key: str = Form(...), file: UploadFile = F
         raise HTTPException(400, "Check numeric ranges in the CSV.") from exc
     finally:
         training_slot.release()
+
+
+@router.post("/ml/report", tags=["Machine learning"], response_class=Response)
+def download_ml_report(snapshot: dict):
+    from backend.app.visualizations.ml_report import render
+
+    try:
+        pdf = render(snapshot)
+    except (LookupError, TypeError, ValueError, ArithmeticError, StopIteration,
+            AttributeError, RecursionError) as exc:
+        raise HTTPException(400, "Check that the report contains matching model results.") from exc
+    return Response(pdf, media_type="application/pdf", headers={
+        "Content-Disposition": 'attachment; filename="DataPilot-ML-report.pdf"',
+        "Cache-Control": "no-store",
+    })

@@ -312,7 +312,8 @@ function setupTargets(data,filtering){
 }
 
 
-let previewController;
+let previewController, reportPrep, reportController;
+const reportImportance=new WeakMap();
 function resetPreview(){
   resetTraining();
   previewController?.abort();
@@ -337,6 +338,7 @@ document.getElementById('prepare').onclick=async function(){
     const result=await response.json();
     if(controller.signal.aborted)return;
     if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Check the target and filters.');
+    reportPrep=result;
     el('training').hidden=false;
     node(panel,'h2','Preprocessing preview · '+displayName(result.target));
     const cards=node(panel,'div',undefined,'prepCounts');
@@ -371,6 +373,7 @@ document.getElementById('prepare').onclick=async function(){
 
 let trainingController;
 function resetTraining(){
+  reportPrep=undefined;
   trainingController?.abort();
   clearEvaluation();
   el('training').hidden=true;
@@ -455,6 +458,7 @@ document.getElementById('train').onclick=async function(){
 
 let redrawEvaluation=()=>{};
 function clearEvaluation(){
+  reportController?.abort();
   batchController?.abort();
   scenarioController?.abort();
   finalController?.abort();
@@ -639,6 +643,7 @@ function buildFinalTest(panel,data,suggestion,classification,format){
       'Test '+labels[0]+' was '+difference+(delta>0?' higher':' lower')+' than the baseline. '+
       (better?'The selected model performed better on this split.':'The baseline performed better on this split.'),'comparison');
     node(root,'small','This holdout has been used. Keep the model choice fixed. For further tuning, evaluate on fresh data.');
+    buildReportDownload(root,data,result,reportPrep);
     buildScenarios(panel,result,same,better);
     if(!same)buildBatch(panel,result);
   }
@@ -649,6 +654,7 @@ function importancePanel(root,data){
   const panel=node(root,'div');
   panel.id='importance';
   const cache=new Map();
+  reportImportance.set(data,cache);
   let current=-1;
   return function update(index){
     if(index===current)return;
@@ -922,6 +928,54 @@ function buildBatch(panel,result){
       if(!controller.signal.aborted)output.textContent=error.message;
     }finally{
       if(!controller.signal.aborted)run.disabled=false;
+    }
+  };
+}
+
+function buildReportDownload(root,data,final,prep){
+  const index=data.models.findIndex(m=>m.name===final.selected.name);
+  const cache=reportImportance.get(data);
+  const filters=[...activeFilters].map(([column,value])=>{
+    const field=unfiltered.filter_options.find(f=>f.column===column);
+    return field.name+' = '+(value===-1?'(Missing)':field.values[value]);
+  });
+  const context={filename:originalFile.name,rows:source.rows,total:source.total_rows,
+    columns:source.columns.length,filters};
+  const actions=node(root,'div',undefined,'mlExport');
+  const button=node(actions,'button','Download ML report');
+  button.type='button';
+  const status=node(actions,'small');
+  status.setAttribute('role','status');
+  status.textContent=index===0?'PDF with final results and validation diagnostics. The baseline ignores all features.':
+    'For feature importance, calculate it for '+final.selected.name+' under Inspect model before downloading.';
+  button.onclick=async()=>{
+    const controller=new AbortController();
+    reportController=controller;
+    button.disabled=true;
+    status.textContent='Preparing PDF…';
+    try{
+      const importance=cache?.get(index);
+      const snapshot={...context,prep,importance,target:data.target,task:data.task,
+        fit_rows:data.fit_rows,validation_rows:data.validation_rows,reserved_rows:data.reserved_rows,
+        models:data.models.map((m,i)=>({name:m.name,metrics:m.metrics,detail:i===index?m.detail:undefined})),
+        final:{target:final.target,task:final.task,training_rows:final.training_rows,
+          test_rows:final.test_rows,baseline:final.baseline,selected:final.selected}};
+      const response=await fetch('/ml/report',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(snapshot),signal:controller.signal});
+      if(!response.ok)throw Error('Could not generate the report. Check the model results and retry.');
+      const blob=await response.blob();
+      if(controller.signal.aborted)return;
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(blob);
+      link.download='DataPilot-ML-report.pdf';
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      status.textContent=importance?'PDF ready with feature importance for '+final.selected.name+'.':
+        index===0?'Baseline report ready.':'PDF ready without feature importance. Calculate it for '+final.selected.name+' to include it.';
+    }catch(error){
+      if(!controller.signal.aborted)status.textContent=error.message;
+    }finally{
+      if(!controller.signal.aborted)button.disabled=false;
     }
   };
 }
