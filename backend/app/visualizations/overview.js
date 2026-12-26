@@ -275,6 +275,7 @@ function setupTargets(data,filtering){
   if(prior && data.targets[prior]?.tasks.length)target.value=prior;
   function describe(){
     output.replaceChildren();
+    resetPreview();
     const item=data.targets[target.value];
     if(!item){
       node(output,'p',target.disabled?'No eligible targets. Try resetting filters or uploading another dataset.':
@@ -308,3 +309,58 @@ function setupTargets(data,filtering){
   task.onchange=describe;
   refresh(previousTask);
 }
+
+
+let previewController;
+function resetPreview(){
+  previewController?.abort();
+  el('prepared').replaceChildren();
+  el('prepare').disabled=el('target').value==='';
+  el('prepare').textContent='Preview preprocessing';
+}
+document.getElementById('prepare').onclick=async function(){
+  const controller=new AbortController();
+  previewController=controller;
+  const panel=el('prepared'), form=new FormData();
+  form.append('file',originalFile);
+  form.append('filters',JSON.stringify([...activeFilters]));
+  form.append('target',el('target').value);
+  form.append('task',el('task').value);
+  this.disabled=true;
+  this.textContent='Preparing…';
+  panel.replaceChildren();
+  try{
+    const response=await fetch('/ml/preprocess',{method:'POST',body:form,signal:controller.signal});
+    const result=await response.json();
+    if(controller.signal.aborted)return;
+    if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Check the target and filters.');
+    node(panel,'h2','Preprocessing preview · '+displayName(result.target));
+    const cards=node(panel,'div',undefined,'prepCounts');
+    for(const [label,value] of [['Training rows',result.training_rows],['Test rows',result.test_rows],
+        ['Target rows excluded',result.excluded_rows],['Output features',result.output_features]]){
+      const card=node(cards,'div');
+      node(card,'small',label);
+      node(card,'b',formatNumber(value));
+    }
+    function line(title,text){
+      const row=node(panel,'p');
+      node(row,'b',title+' · ');
+      row.append(text);
+    }
+    line('Split',result.task==='classification'?'Stratified by class':'Random holdout');
+    if(result.numeric.length)line('Median fill and standard scaling',result.numeric.join(', '));
+    if(result.categorical.length)line('Most frequent fill and one-hot encoding',result.categorical.join(', '));
+    line('Missing predictor cells filled',formatNumber(result.training_imputed)+' in training, '+
+      formatNumber(result.test_imputed)+' in testing');
+    if(result.unseen)line('Unseen test categories',result.unseen+' entries encoded as all zeros for their column.');
+    if(result.skipped.length)line('Skipped predictors',result.skipped.map(s=>s.column+' ('+s.reason+')').join(', '));
+    node(panel,'p','Only training rows determine the transformations. Review predictors for information that would be unavailable at prediction time. This preview is temporary.');
+  }catch(error){
+    if(!controller.signal.aborted)panel.textContent=error.message;
+  }finally{
+    if(!controller.signal.aborted){
+      this.disabled=false;
+      this.textContent='Preview preprocessing';
+    }
+  }
+};

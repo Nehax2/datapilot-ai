@@ -62,3 +62,19 @@ def download_report(file: UploadFile = File(...), filters: str = Form("[]"),
         "Content-Disposition": 'attachment; filename="DataPilot-report.pdf"',
         "Cache-Control": "no-store",
     })
+
+
+@router.post("/ml/preprocess", tags=["Machine learning"])
+def preview_preprocessing(file: UploadFile = File(...), target: int = Form(...),
+                          task: str = Form(...), filters: str = Form("[]")):
+    from backend.app.ml.preprocessing import prepare
+
+    name, content = read_upload(file)
+    frame = parse_upload(name, content)
+    try:
+        subset = filter_rows(frame, filters)
+        return prepare(subset, target, task).summary
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except (FloatingPointError, OverflowError, TypeError) as exc:
+        raise HTTPException(400, "Check numeric ranges and mixed column types.") from exc

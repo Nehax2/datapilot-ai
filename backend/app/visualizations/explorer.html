@@ -69,6 +69,14 @@ button:disabled{opacity:.55;cursor:default}
 #prediction p{margin:5px 0}
 #omitted{color:var(--soft);font-size:14px}
 #omitted summary{cursor:pointer}
+#prepActions{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin-top:20px}
+#prepare{background:var(--orange);color:var(--bg);font-weight:650}
+#prepared h2{margin:24px 0 12px}
+#prepared p{margin:8px 0}
+#prepared b{color:var(--ink)}
+.prepCounts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:10px;margin-bottom:18px}
+.prepCounts div{background:var(--bg);border-radius:12px;padding:12px 16px}
+.prepCounts b{display:block;font-size:24px;color:var(--green)!important}
 </style>
 <header><nav><strong>DataPilot</strong><a href="/dashboard">Retail overview</a><button id="mode">Light mode</button></nav></header>
 <main>
@@ -91,6 +99,9 @@ button:disabled{opacity:.55;cursor:default}
 </div>
 <div id="prediction" aria-live="polite"></div>
 <details id="omitted"><summary>Unavailable targets</summary><ul></ul></details>
+<div id="prepActions"><button id="prepare" disabled>Preview preprocessing</button>
+<small>Random 80/20 split · For independent rows only</small></div>
+<div id="prepared" role="status"></div>
 </article>
 <div id="overview" hidden><div id="metrics"></div><div id="panels"></div></div>
 <div id="layout" hidden>
