@@ -83,14 +83,29 @@ def preview_preprocessing(file: UploadFile = File(...), target: int = Form(...),
 @router.post("/ml/train", tags=["Machine learning"])
 def train_models(file: UploadFile = File(...), target: int = Form(...),
                  task: str = Form(...), filters: str = Form("[]")):
-    from backend.app.ml.training import compare, training_slot
+    from backend.app.ml.training import compare
+
+    return _run_training(file, filters, target, task, compare)
+
+
+@router.post("/ml/finalize", tags=["Machine learning"])
+def final_evaluation(response: Response, file: UploadFile = File(...), target: int = Form(...),
+                     task: str = Form(...), model: str = Form(...), filters: str = Form("[]")):
+    from backend.app.ml.training import finalize
+
+    response.headers["Cache-Control"] = "no-store"
+    return _run_training(file, filters, target, task, finalize, model)
+
+
+def _run_training(file, filters, target, task, operation, *args):
+    from backend.app.ml.training import training_slot
 
     if not training_slot.acquire(blocking=False):
         raise HTTPException(429, "Training is in progress. Try again in a moment.")
     try:
         name, content = read_upload(file)
         frame = parse_upload(name, content)
-        return compare(filter_rows(frame, filters), target, task)
+        return operation(filter_rows(frame, filters), target, task, *args)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except (ArithmeticError, TypeError) as exc:

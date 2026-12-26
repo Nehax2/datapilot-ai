@@ -420,6 +420,7 @@ function renderComparison(panel,data){
   node(panel,'small',classification?'The baseline always predicts the most frequent training class.':
     'The baseline always predicts the median target value from the fitting rows.');
   buildEvaluation(panel,data,best,classification,format);
+  buildFinalTest(panel,data,gain>0?best:rows[0],classification,format);
 }
 
 document.getElementById('train').onclick=async function(){
@@ -454,6 +455,7 @@ document.getElementById('train').onclick=async function(){
 
 let redrawEvaluation=()=>{};
 function clearEvaluation(){
+  finalController?.abort();
   const plot=document.querySelector('#evaluation .diagnostic');
   if(plot)Plotly.purge(plot);
   redrawEvaluation=()=>{};
@@ -548,4 +550,89 @@ function buildEvaluation(panel,data,best,classification,format){
   };
   model.onchange=view.onchange=redrawEvaluation;
   redrawEvaluation();
+}
+
+// Keep only summary scores for this upload. Changing views must not reopen model selection.
+const finalTests=new WeakMap();
+let finalController;
+function buildFinalTest(panel,data,suggestion,classification,format){
+  const file=originalFile, target=el('target').value;
+  const filters=JSON.stringify([...activeFilters].sort((a,b)=>a[0]-b[0]));
+  const key=JSON.stringify([target,data.task,filters]);
+  if(!finalTests.has(file))finalTests.set(file,new Map());
+  const history=finalTests.get(file);
+  const root=node(panel,'section');
+  root.id='finalTest';
+  node(root,'h2','Final test · '+displayName(data.target));
+  const saved=history.get(key);
+  if(saved){show(saved);return;}
+  node(root,'p','Choose once using validation results. DataPilot will refit preprocessing and the selected model on all '+
+    formatNumber(data.fit_rows+data.validation_rows)+' training rows, then score '+formatNumber(data.reserved_rows)+' reserved rows.');
+  node(root,'p','Suggested by validation '+(classification?'accuracy':'MAE')+' · '+suggestion.name+
+    '. The baseline is selected by default if no model improves on it.');
+  const controls=node(root,'div',undefined,'controls');
+  const chooser=node(node(controls,'label','Final model'),'select');
+  chooser.id='finalModel';
+  for(const row of data.models)chooser.add(new Option(row.name,row.name));
+  chooser.value=suggestion.name;
+  const button=node(controls,'button','Evaluate on test data');
+  node(root,'small','Use the test set only once. Choosing another model after seeing test scores makes the estimate less reliable.');
+  const status=node(root,'p');
+  button.onclick=async()=>{
+    const controller=new AbortController();
+    finalController=controller;
+    button.disabled=chooser.disabled=true;
+    status.textContent='Refitting and evaluating…';
+    const form=new FormData();
+    form.append('file',file);
+    form.append('filters',filters);
+    form.append('target',target);
+    form.append('task',data.task);
+    form.append('model',chooser.value);
+    try{
+      const response=await fetch('/ml/finalize',{method:'POST',body:form,signal:controller.signal});
+      const result=await response.json();
+      if(controller.signal.aborted)return;
+      if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Check the model and data.');
+      history.set(key,result);
+      show(result);
+    }catch(error){
+      if(controller.signal.aborted)return;
+      status.textContent=error.message;
+      button.disabled=chooser.disabled=false;
+    }
+  };
+
+  function show(result){
+    root.replaceChildren();
+    const {selected,baseline}=result;
+    node(root,'h2','Final test · '+displayName(result.target)+' · '+selected.name);
+    const cards=node(root,'div',undefined,'prepCounts');
+    const labels=classification?['Accuracy','Macro F1']:['MAE','RMSE'];
+    for(const [label,value] of [['Training rows',formatNumber(result.training_rows)],
+        ['Test rows',formatNumber(result.test_rows)],...labels.map((l,i)=>['Test '+l,format(selected.metrics[i])])]){
+      const card=node(cards,'div');
+      node(card,'small',label);
+      node(card,'b',value);
+    }
+    const table=node(node(root,'div',undefined,'evalScroll'),'table');
+    const head=node(node(table,'thead'),'tr');
+    for(const title of ['Test results',...labels,classification?'Correct':'R²'])node(head,'th',title).scope='col';
+    const body=node(table,'tbody');
+    const same=selected.name===baseline.name;
+    for(const item of same?[baseline]:[baseline,selected]){
+      const row=node(body,'tr');
+      node(row,'th',item.name).scope='row';
+      for(const v of item.metrics)node(row,'td',format(v));
+      node(row,'td',classification?formatNumber(item.correct):item.r2===null?'Undefined':item.r2.toFixed(3));
+    }
+    const delta=selected.metrics[0]-baseline.metrics[0];
+    const difference=classification?(Math.abs(delta)*100).toLocaleString('en-US',{maximumSignificantDigits:4})+' percentage points':format(Math.abs(delta));
+    const better=classification?delta>0:delta<0;
+    node(root,'p',same?'You chose the baseline as the final predictor.':
+      delta===0?'The selected model matched the baseline on test '+labels[0]+'.':
+      'Test '+labels[0]+' was '+difference+(delta>0?' higher':' lower')+' than the baseline. '+
+      (better?'The selected model performed better on this split.':'The baseline performed better on this split.'),'comparison');
+    node(root,'small','This holdout has been used. Keep the model choice fixed. For further tuning, evaluate on fresh data. Only scores are kept for this upload in this tab.');
+  }
 }

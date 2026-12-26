@@ -31,29 +31,60 @@ def candidates(classify):
     yield "Gradient boosting", boost(n_estimators=50, max_depth=2, random_state=42)
 
 
-def compare(frame, target, task):
+def _outer_split(frame, target, task):
     if len(frame) > 25000 or frame.size > 500000:
         raise ValueError("For local training, filter to at most 25,000 rows and 500,000 cells.")
-    outer = prepare(frame, target, task)
+    return prepare(frame, target, task)
+
+
+def compare(frame, target, task):
+    outer = _outer_split(frame, target, task)
     # Refit every transformation on the inner fitting rows. Never score the final test set here.
     inner = prepare(frame.loc[outer.y_train.index], target, task)
     classify = task == "classification"
-    results = []
-    for name, model in candidates(classify):
-        model.fit(inner.train, inner.y_train)
-        predictions = model.predict(inner.test)
-        actual = inner.y_test
-        if classify:
-            metrics = [accuracy_score(actual, predictions),
-                       f1_score(actual, predictions, average="macro", zero_division=0)]
-        else:
-            metrics = [mean_absolute_error(actual, predictions),
-                       root_mean_squared_error(actual, predictions)]
-        if not all(math.isfinite(v) for v in metrics):
-            raise ValueError("Rescale extreme numeric values before training.")
-        detail = diagnostics(classify, inner.y_train, model.predict(inner.train), actual, predictions)
-        results.append({"name": name, "metrics": list(map(float, metrics)), "detail": detail})
+    results = [_score(name, model, inner, classify) for name, model in candidates(classify)]
     return {"target": outer.summary["target"], "task": task, "models": results,
             "fit_rows": len(inner.y_train), "validation_rows": len(inner.y_test),
             "reserved_rows": len(outer.y_test), "excluded_rows": outer.summary["excluded_rows"],
             "features": inner.summary["output_features"]}
+
+
+def _score(name, model, split, classify):
+    model.fit(split.train, split.y_train)
+    predicted = model.predict(split.test)
+    actual = split.y_test
+    if classify:
+        metrics = [accuracy_score(actual, predicted),
+                   f1_score(actual, predicted, average="macro", zero_division=0)]
+    else:
+        metrics = [mean_absolute_error(actual, predicted),
+                   root_mean_squared_error(actual, predicted)]
+    if not all(math.isfinite(v) for v in metrics):
+        raise ValueError("Rescale extreme numeric values before training.")
+    detail = diagnostics(classify, split.y_train, model.predict(split.train), actual, predicted)
+    return {"name": name, "metrics": list(map(float, metrics)), "detail": detail}
+
+
+def finalize(frame, target, task, selection):
+    """Refit a fixed choice and the reference baseline on the entire outer training set."""
+    classify = task == "classification"
+    choices = dict(candidates(classify))
+    if selection not in choices:
+        raise ValueError("Choose a model available for this prediction task.")
+    split = _outer_split(frame, target, task)
+    reference = next(iter(choices))
+
+    def test_result(name):
+        result = _score(name, choices[name], split, classify)
+        detail = result.pop("detail")
+        if classify:
+            result["correct"] = sum(row[i] for i, row in enumerate(detail["matrix"]))
+        else:
+            result["r2"] = detail["r2"]
+        return result
+
+    baseline = test_result(reference)
+    return {"target": split.summary["target"], "task": task,
+            "training_rows": len(split.y_train), "test_rows": len(split.y_test),
+            "features": split.summary["output_features"], "baseline": baseline,
+            "selected": baseline if selection == reference else test_result(selection)}

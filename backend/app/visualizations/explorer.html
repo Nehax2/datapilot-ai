@@ -15,7 +15,7 @@ a{color:var(--soft)}button{background:transparent;color:inherit;cursor:pointer;b
 section,article,aside{border-radius:21px;padding:24px;min-width:0}
 section{position:relative;overflow:hidden;margin:28px 0 18px;background:linear-gradient(110deg,var(--start) 30%,var(--end))}
 section svg{position:absolute;right:0;top:0;height:100%;width:50%;pointer-events:none}
-section div{position:relative;width:65%}
+main > section > div{position:relative;width:65%}
 h1,h2{margin:0;letter-spacing:-.04em}h1{font-size:34px}h2{font-size:21px}
 p,small{color:var(--soft)}section p{color:inherit;margin:6px 0 18px}
 #upload{background:var(--orange);color:var(--bg);border:none;font-weight:650}
@@ -25,7 +25,7 @@ aside{align-self:start}#choices{max-height:475px;overflow:auto;margin-top:14px}
 #choices button[aria-pressed=true]{background:var(--start);border-color:var(--orange)}
 small{display:block;font-size:12px}#chart{height:365px}#note{border-radius:12px;background:var(--bg);padding:12px;color:var(--ink)}
 main{overflow-wrap:anywhere}#status{color:var(--orange)}[hidden]{display:none!important}
-@media(max-width:760px){#layout{grid-template-columns:1fr}#choices{max-height:160px}section div{width:100%}section svg{opacity:.17}nav{gap:8px;font-size:13px}button{padding:7px 11px}article,aside{padding:15px}}
+@media(max-width:760px){#layout{grid-template-columns:1fr}#choices{max-height:160px}main > section > div{width:100%}section svg{opacity:.17}nav{gap:8px;font-size:13px}button{padding:7px 11px}article,aside{padding:15px}}
 
 #view,#boxView{float:right;margin-left:6px;font-size:13px;color:var(--orange);padding:6px 12px}
 #stats{display:flex;gap:10px;margin-bottom:8px}
@@ -80,6 +80,10 @@ button:disabled{opacity:.55;cursor:default}
 #training{border-top:1px solid var(--edge);margin-top:24px;padding-top:20px}
 #train{background:var(--orange);font-weight:650;color:var(--bg)}
 #results{margin-top:16px}
+#finalTest{margin-top:28px;padding-top:20px;border-top:1px solid var(--edge)}
+#finalTest button{background:var(--orange);color:var(--bg);font-weight:700}
+#finalTest select{max-width:100%}
+#finalTest .prepCounts{margin:18px 0}
 #results table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 #results th,#results td{padding:11px 8px;border-bottom:1px solid var(--edge);text-align:right}
 #results th:first-child{text-align:left}
@@ -88,12 +92,12 @@ button:disabled{opacity:.55;cursor:default}
 #results .comparison{border-left:3px solid var(--orange);padding-left:13px;color:var(--ink)}
 @media(max-width:600px){#results table{font-size:12px}#results th,#results td{padding:9px 3px}}
 #evaluation{margin-top:22px;border-top:1px solid var(--edge);padding-top:20px}
-#evaluation select{background:var(--bg);color:var(--ink);font:inherit;border:1px solid var(--edge);border-radius:10px;padding:8px;max-width:100%}
-#evaluation .controls{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:18px 0}
-#evaluation .controls label{display:grid;gap:5px;max-width:100%;color:var(--soft)}
+:is(#evaluation,#finalTest) select{background:var(--bg);color:var(--ink);font:inherit;border:1px solid var(--edge);border-radius:10px;padding:8px;max-width:100%}
+:is(#evaluation,#finalTest) .controls{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:18px 0}
+:is(#evaluation,#finalTest) .controls label{display:grid;gap:5px;max-width:100%;color:var(--soft)}
 #evaluation .diagnostic{height:340px;min-width:0}
-#evaluation .evalScroll{overflow:auto;max-width:100%}
-#evaluation .evalScroll table{min-width:445px}
+:is(#evaluation,#finalTest) .evalScroll{overflow:auto;max-width:100%}
+:is(#evaluation,#finalTest) .evalScroll table{min-width:445px}
 #evaluation .warning{color:var(--gold)}
 #evaluation .evalBar{display:grid;align-items:center;gap:10px;grid-template-columns:minmax(90px,1fr) 2fr minmax(70px,auto);font-size:14px;margin:9px 0}
 #evaluation .evalBar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
