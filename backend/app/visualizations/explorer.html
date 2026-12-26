@@ -32,6 +32,8 @@ main{overflow-wrap:anywhere}#status{color:var(--orange)}[hidden]{display:none!im
 #stats div{background:var(--bg);padding:10px 14px;border-radius:14px;flex:1;min-width:0}
 #stats b{font-size:20px}
 #stats div:nth-child(2) b{color:var(--orange)}
+#finding{border-left:3px solid var(--orange);padding:4px 14px;margin:12px 0 18px}
+#finding strong{display:block;font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--orange);margin-bottom:4px}
 </style>
 <header><nav><strong>DataPilot</strong><a href="/dashboard">Retail overview</a><button id="mode">Light mode</button></nav></header>
 <main>
@@ -45,7 +47,7 @@ main{overflow-wrap:anywhere}#status{color:var(--orange)}[hidden]{display:none!im
 <div id="status" role="status"></div>
 <div id="layout" hidden>
 <aside><h2 id="heading">Charts</h2><div id="choices"></div></aside>
-<article><button id="boxView" hidden></button><button id="view" hidden></button><h2 id="title"></h2><p id="reason"></p><div id="stats" hidden></div><div id="chart"></div><div id="note"></div></article>
+<article><button id="boxView" hidden></button><button id="view" hidden></button><h2 id="title"></h2><p id="reason"></p><div id="stats" hidden></div><div id="chart"></div><div id="finding" aria-live="polite"><strong>Key insight</strong><span id="insight"></span></div><div id="note"></div></article>
 </div>
 <p id="skipped"></p>
 </main>
@@ -82,6 +84,18 @@ function drawMatrix(spec,color){
     }
   }
   const title=method==='pearson'?'Pearson':'Spearman';
+  const pairs=report.recommendations.filter(s=>s.chart==='scatter'&&Number.isFinite(s[method]));
+  const best=Math.max(...pairs.map(s=>Math.abs(s[method])));
+  const leaders=pairs.filter(s=>Math.abs(s[method])===best);
+  let message='No pair has a defined correlation.';
+  if(leaders.length){
+    const pair=leaders[0], names=pair.columns.map(displayName).join(' and ');
+    message=leaders.length>1
+      ? leaders.length+' pairs tie for the largest absolute '+title+' correlation ('+best.toFixed(3)+').'
+      : names+' have '+(pairs.length>1?'the strongest':'a')+' '+title+' correlation among the displayed pairs ('+pair[method].toFixed(3)+' across '+pair.valid.toLocaleString('en-US')+' complete rows).';
+    if(leaders.some(s=>s.valid<30))message+=' Interpret small samples cautiously.';
+  }
+  el('insight').textContent=message;
   el('title').textContent=title+' correlation';
   el('view').hidden=false;
   el('view').textContent=method==='pearson'?'Use Spearman':'Use Pearson';
@@ -150,6 +164,7 @@ function draw(index){
   el('boxView').hidden=!box;
   el('boxView').textContent=showingBox?(spec.points&&!histogramViews.has(index)?'Show dots':'Show histogram'):'Show box plot';
   if(type==='heatmap')return drawMatrix(spec,color);
+  el('insight').textContent=spec.insight;
   el('title').textContent=missing?'Missing values by column':spec.columns.map(displayName).join(' × ');
   const points=spec.points;
   const dots=Boolean(points)&&!histogramViews.has(index);

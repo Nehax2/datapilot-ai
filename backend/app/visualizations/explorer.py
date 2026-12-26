@@ -2,6 +2,7 @@
 import numpy as np
 import pandas as pd
 
+from .chart_insights import count_insight, distribution_insight, scatter_insight
 from .recommendations import recommend_charts
 
 
@@ -45,6 +46,7 @@ def explore(frame: pd.DataFrame) -> dict:
             values = values[np.isfinite(values)]
             if len(values) >= 4:
                 spec["box"] = box_summary(values)
+            spec["insight"] = distribution_insight(values, spec.get("box"))
             # Individual observations are easier to read for very small samples.
             if len(values) <= 20:
                 spec["points"] = sorted(values.tolist())
@@ -66,4 +68,7 @@ def explore(frame: pd.DataFrame) -> dict:
                 pair = pair.sample(1500, random_state=42)
             spec.update(x=pair.iloc[:, 0].astype(float).tolist(),
                         y=pair.iloc[:, 1].astype(float).tolist(), valid=valid)
+            spec["insight"] = scatter_insight(spec)
+        if kind in {"bar", "missing_values"}:
+            spec["insight"] = count_insight(spec, len(frame))
     return {**report, "rows": len(frame), "missing": sum(missing.values())}
