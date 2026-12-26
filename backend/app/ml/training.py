@@ -37,10 +37,15 @@ def _outer_split(frame, target, task):
     return prepare(frame, target, task)
 
 
-def compare(frame, target, task):
+def validation_split(frame, target, task):
     outer = _outer_split(frame, target, task)
     # Refit every transformation on the inner fitting rows. Never score the final test set here.
     inner = prepare(frame.loc[outer.y_train.index], target, task)
+    return outer, inner
+
+
+def compare(frame, target, task):
+    outer, inner = validation_split(frame, target, task)
     classify = task == "classification"
     results = [_score(name, model, inner, classify) for name, model in candidates(classify)]
     return {"target": outer.summary["target"], "task": task, "models": results,

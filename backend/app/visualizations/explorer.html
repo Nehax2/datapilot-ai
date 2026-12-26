@@ -103,6 +103,22 @@ button:disabled{opacity:.55;cursor:default}
 #evaluation .evalBar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
 #evaluation .track div{background:var(--green)}
 #evaluation .baseline div{background:var(--orange)}
+#importance{border-top:1px solid var(--edge);margin-top:24px;padding-top:20px}
+#importance button{color:var(--orange);border-color:var(--orange)}
+#importance details{margin-top:10px;background:var(--bg);border-radius:12px;padding:12px}
+#importance summary{display:grid;grid-template-columns:minmax(100px,1fr) 2fr auto;gap:14px;align-items:center;cursor:pointer}
+#importance summary span:first-child{overflow-wrap:anywhere}
+#importance summary span:first-child::before{content:"▸ ";color:var(--orange)}
+#importance details[open] summary span:first-child::before{content:"▾ "}
+#importance summary b{text-align:right;min-width:9ch;font-variant-numeric:tabular-nums}
+#importance .scale{display:block;position:relative;background:var(--edge);height:9px;border-radius:6px}
+#importance .scale::after{content:"";position:absolute;left:var(--zero);top:-4px;height:17px;width:1px;background:var(--soft)}
+#importance .scale i{position:absolute;height:100%;border-radius:6px}
+#importance details small{display:block;margin-top:12px}
+@media(max-width:640px){
+  #importance summary{grid-template-columns:minmax(0,1fr) auto}
+  #importance .scale{grid-column:1/-1;grid-row:2}
+}
 </style>
 <header><nav><strong>DataPilot</strong><a href="/dashboard">Retail overview</a><button id="mode">Light mode</button></nav></header>
 <main>

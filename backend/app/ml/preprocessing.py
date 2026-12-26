@@ -22,6 +22,7 @@ class Prepared:
     y_train: pd.Series
     y_test: pd.Series
     summary: dict
+    test_features: pd.DataFrame
 
 
 def prepare(frame, target, task):
@@ -98,4 +99,4 @@ def prepare(frame, target, task):
         "test_imputed": int(test_x.isna().sum().sum()),
         "unseen": sum(int((~test_x[c].dropna().isin(train_x[c])).sum()) for c in categories),
     }
-    return Prepared(transformer, train, test, train_y, test_y, summary)
+    return Prepared(transformer, train, test, train_y, test_y, summary, test_x)

@@ -456,6 +456,7 @@ document.getElementById('train').onclick=async function(){
 let redrawEvaluation=()=>{};
 function clearEvaluation(){
   finalController?.abort();
+  importanceController?.abort();
   const plot=document.querySelector('#evaluation .diagnostic');
   if(plot)Plotly.purge(plot);
   redrawEvaluation=()=>{};
@@ -488,11 +489,13 @@ function buildEvaluation(panel,data,best,classification,format){
   }
   const summary=node(root,'div'), plot=node(root,'div',undefined,'diagnostic');
   const notes=node(root,'div');
+  const updateImportance=importancePanel(root,data);
   redrawEvaluation=()=>{
     if(el('ml').hidden)return;
     summary.replaceChildren();
     notes.replaceChildren();
     const selected=data.models[Number(model.value)], d=selected.detail;
+    updateImportance(Number(model.value));
     const validation=selected.metrics[0];
     node(summary,'b','Fitting '+metric+' '+format(d.fit)+' · Validation '+metric+' '+format(validation));
     const rule=classification?'accuracy drops by at least 10 percentage points':'MAE rises by more than 25%';
@@ -635,4 +638,87 @@ function buildFinalTest(panel,data,suggestion,classification,format){
       (better?'The selected model performed better on this split.':'The baseline performed better on this split.'),'comparison');
     node(root,'small','This holdout has been used. Keep the model choice fixed. For further tuning, evaluate on fresh data. Only scores are kept for this upload in this tab.');
   }
+}
+
+let importanceController;
+function importancePanel(root,data){
+  const panel=node(root,'div');
+  panel.id='importance';
+  const cache=new Map();
+  let current=-1;
+  return function update(index){
+    if(index===current)return;
+    current=index;
+    importanceController?.abort();
+    panel.replaceChildren();
+    const selected=data.models[index];
+    node(panel,'h2','Feature importance · '+selected.name);
+    if(index===0){
+      node(panel,'p','The baseline ignores all inputs. Choose a trained model under Inspect model to explore its predictors.');
+      return;
+    }
+    const classification=data.task==='classification';
+    const measure=classification?'drop in accuracy in percentage points (pp)':'increase in mean absolute error (MAE)';
+    node(panel,'p','Shuffle one input at a time and measure the '+measure+'. This uses validation rows only.');
+    if(cache.has(index)){draw(cache.get(index));return;}
+    const button=node(panel,'button','Calculate feature importance');
+    const status=node(panel,'p');
+    status.setAttribute('role','status');
+    button.onclick=async()=>{
+      const controller=new AbortController();
+      importanceController=controller;
+      button.disabled=true;
+      status.textContent='Refitting the validation model and shuffling inputs…';
+      const form=new FormData();
+      form.append('file',originalFile);
+      form.append('filters',JSON.stringify([...activeFilters]));
+      form.append('target',el('target').value);
+      form.append('task',data.task);
+      form.append('model',selected.name);
+      try{
+        const response=await fetch('/ml/importance',{method:'POST',body:form,signal:controller.signal});
+        const result=await response.json();
+        if(controller.signal.aborted)return;
+        if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Check your data and model.');
+        cache.set(index,result);
+        button.remove();
+        status.remove();
+        draw(result);
+      }catch(error){
+        if(controller.signal.aborted)return;
+        status.textContent=error.message;
+        button.disabled=false;
+      }
+    };
+
+    function draw(result){
+      const rows=result.features;
+      const number=v=>v.toLocaleString('en-US',{maximumSignificantDigits:4})+(classification?' pp':'');
+      const min=Math.min(0,...rows.map(row=>row.mean));
+      const max=Math.max(0,...rows.map(row=>row.mean));
+      const span=max-min||1;
+      const zero=-100*min/span;
+      node(panel,'small',formatNumber(result.validation_rows)+' validation rows · '+result.repeats+
+        ' shuffles per input · Select a row to see how much the result varied.');
+      for(const row of rows){
+        const detail=node(panel,'details');
+        const summary=node(detail,'summary');
+        node(summary,'span',displayName(row.column)).title=row.column;
+        const scale=node(summary,'span',undefined,'scale');
+        scale.style.setProperty('--zero',zero+'%');
+        const bar=node(scale,'i');
+        bar.style.left=(zero+100*Math.min(0,row.mean)/span)+'%';
+        bar.style.width=(100*Math.abs(row.mean)/span)+'%';
+        bar.style.background=row.mean<0?'var(--orange)':'var(--green)';
+        node(summary,'b',(row.mean>0?'+':'')+number(row.mean));
+        node(detail,'small','Standard deviation across shuffles · '+number(row.spread)+'. '+
+          (row.mean>0?'Predictions got worse on average when this input was shuffled.':
+           row.mean<0?'Predictions improved on average after shuffling. This can happen by chance.':
+           'The average score stayed the same.'));
+      }
+      const weak=classification?selected.metrics[0]<=data.models[0].metrics[0]:selected.metrics[0]>=data.models[0].metrics[0];
+      if(weak)node(panel,'p','This model did not beat the validation baseline on the primary metric. Interpret the ranking cautiously.','warning');
+      node(panel,'p','Positive values mean the model performed worse after shuffling. Negative values mean it performed better. Related inputs can mask each other’s importance. These scores do not establish cause and effect.');
+    }
+  };
 }

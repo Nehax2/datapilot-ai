@@ -97,6 +97,15 @@ def final_evaluation(response: Response, file: UploadFile = File(...), target: i
     return _run_training(file, filters, target, task, finalize, model)
 
 
+@router.post("/ml/importance", tags=["Machine learning"])
+def explain_model(response: Response, file: UploadFile = File(...), target: int = Form(...),
+                  task: str = Form(...), model: str = Form(...), filters: str = Form("[]")):
+    from backend.app.ml.importance import explain
+
+    response.headers["Cache-Control"] = "no-store"
+    return _run_training(file, filters, target, task, explain, model)
+
+
 def _run_training(file, filters, target, task, operation, *args):
     from backend.app.ml.training import training_slot
 
