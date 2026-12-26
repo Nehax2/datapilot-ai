@@ -635,14 +635,26 @@ function buildFinalTest(panel,data,suggestion,classification,format){
       for(const v of item.metrics)node(row,'td',format(v));
       node(row,'td',classification?formatNumber(item.correct):item.r2===null?'Undefined':item.r2.toFixed(3));
     }
-    const delta=selected.metrics[0]-baseline.metrics[0];
-    const difference=classification?(Math.abs(delta)*100).toLocaleString('en-US',{maximumSignificantDigits:4})+' percentage points':format(Math.abs(delta));
-    const better=classification?delta>0:delta<0;
-    node(root,'p',same?'You chose the baseline as the final predictor.':
-      delta===0?'The selected model matched the baseline on test '+labels[0]+'.':
-      'Test '+labels[0]+' was '+difference+(delta>0?' higher':' lower')+' than the baseline. '+
-      (better?'The selected model performed better on this split.':'The baseline performed better on this split.'),'comparison');
-    node(root,'small','This holdout has been used. Keep the model choice fixed. For further tuning, evaluate on fresh data.');
+    const insight=result.interpretation;
+    const better=insight.primary_win;
+    const card=node(root,'div',undefined,'interpretation');
+    node(card,'small','HOW TO READ THE RESULTS');
+    node(card,'h3',insight.headline,insight.mixed?'mixed':'');
+    node(card,'p',insight.summary+' '+insight.detail);
+    const chosen=data.models.find(m=>m.name===selected.name);
+    const validationDelta=chosen.metrics[0]-data.models[0].metrics[0];
+    const validationWin=classification?validationDelta>0:validationDelta<0;
+    if(!same && validationWin!==better){
+      const metric=classification?'accuracy':'MAE';
+      node(card,'p',validationWin?
+        'The model beat the baseline on validation '+metric+', but that advantage disappeared on the final test.':
+        'The model beat the baseline on test '+metric+' only. The advantage was absent on validation rows.','mixed');
+    }
+    if(!same && chosen.detail.large_gap)
+      node(card,'p','Possible overfitting. The model performed worse on validation rows than on the rows used to fit it.','mixed');
+    node(card,'b','What to check next');
+    node(card,'p',insight.action);
+    node(card,'small','These results describe one split. Keep the model choice fixed and use fresh data to evaluate future changes.');
     buildReportDownload(root,data,result,reportPrep);
     buildScenarios(panel,result,same,better);
     if(!same)buildBatch(panel,result);
@@ -748,7 +760,7 @@ function buildScenarios(panel,result,same,better){
     return;
   }
   node(root,'p',result.selected.name+' · '+formatNumber(result.training_rows)+' training rows. Start with training medians and most frequent categories, then change one input to compare predictions.');
-  if(!better)node(root,'p','This model did not beat the baseline on the final test. Treat these estimates cautiously.','caution');
+  if(!better)node(root,'p','This model did not beat the baseline on test '+(numeric?'MAE':'accuracy')+'. Treat these estimates cautiously.','caution');
   const form=node(root,'form');
   const grid=node(form,'div',undefined,'taskFields');
   const controls=config.fields.map(f=>{

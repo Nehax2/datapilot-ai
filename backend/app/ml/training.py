@@ -12,6 +12,7 @@ from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from .preprocessing import prepare
 from .evaluation import diagnostics
 from .prediction import register
+from .interpretation import interpret
 
 training_slot = BoundedSemaphore(1)
 
@@ -91,8 +92,12 @@ def finalize(frame, target, task, selection):
 
     baseline = test_result(reference)
     selected = baseline if selection == reference else test_result(selection)
-    return {"target": split.summary["target"], "task": task,
-            "training_rows": len(split.y_train), "test_rows": len(split.y_test),
-            "features": split.summary["output_features"], "baseline": baseline,
-            "selected": selected,
-            "predictor": register(frame, split, choices[selection], selection == reference)}
+    final = {
+        "target": split.summary["target"], "task": task,
+        "training_rows": len(split.y_train), "test_rows": len(split.y_test),
+        "features": split.summary["output_features"], "baseline": baseline,
+        "selected": selected,
+        "predictor": register(frame, split, choices[selection], selection == reference),
+    }
+    final["interpretation"] = interpret(final)
+    return final

@@ -3,6 +3,8 @@ from math import isfinite
 
 from reportlab.lib.colors import HexColor
 
+from backend.app.ml.interpretation import interpret
+
 from .pdf_report import Report, LEFT as L, RIGHT as R, SPAN, PAPER, INK, GREEN, ORANGE, MUTED, RULE
 
 MINT = "#A7E6CC"
@@ -71,22 +73,11 @@ class MLReport(Report):
                 self.text(x, y, cell, 10, GREEN if row is selected else INK, row is not baseline,
                           190 if not j else 98, bool(j))
             self.rect(L, y-7, SPAN, 0.6, RULE)
-        delta = (selected["metrics"][0]-baseline["metrics"][0])*(1 if cls else -1)
-        if same:
-            conclusion = "The final predictor is the baseline. It gives the same prediction for every row."
-        elif not delta:
-            conclusion = f"The model matched the baseline on test {primary.lower()}."
-        else:
-            amount = f"{abs(delta)*100:.2f} percentage points" if cls else num(abs(delta))
-            direction = "higher" if (delta > 0) == cls else "lower"
-            conclusion = f"Test {primary.lower() if cls else primary} was {amount} {direction} than the baseline. "
-            conclusion += "The model performed better." if delta > 0 else "The baseline performed better."
-        if not same and cls and delta:
-            conclusion = f"The model classified {selected['correct']:,} of {final['test_rows']:,} test rows correctly. Accuracy was {amount} {direction} than the baseline."
-        self.y = 516
-        self.paragraph(conclusion)
-        self.text(L, 476, "Accuracy counts correct predictions. Macro F1 gives each class equal weight." if cls else
-                  "MAE is the average absolute error in target units. RMSE gives more weight to large errors.", 9, MUTED)
+        insight = interpret(final)
+        self.y = 517
+        self.paragraph(insight["summary"])
+        self.text(L, 475, insight["headline"], 10, ORANGE if insight["mixed"] else INK, True)
+        self.text(L, 460, insight["detail"], 9, MUTED)
         self.heading_at(443, "Dataset and preprocessing")
         self.pair(421, "Data used", f"{d['rows']:,} of {d['total']:,} rows   /   {d['columns']} columns   /   {p['excluded_rows']} targets excluded")
         self.pair(402, "Filters", line(d["filters"]))
@@ -179,7 +170,11 @@ class MLReport(Report):
         if cls and sum(map(sum,detail["matrix"])) != d["validation_rows"]:
             raise ValueError
         (self.matrix if cls else self.scatter)(detail)
+        baseline = d["models"][0]["metrics"][0]
+        won = (chosen["metrics"][0]-baseline)*(1 if cls else -1) > 0
         self.heading_at(304, "Feature importance")
+        if chosen is not d["models"][0] and not won:
+            self.text(R, 305, "No validation gain on the primary metric. Interpret with care.", 9, ORANGE, right=True)
         imp = d.get("importance")
         if imp:
             if (imp["model"],imp["target"],imp["task"],imp["validation_rows"]) != (chosen["name"],d["target"],d["task"],d["validation_rows"]):
@@ -207,12 +202,10 @@ class MLReport(Report):
             self.y = 277
             self.paragraph("The baseline makes a constant prediction and ignores all features." if chosen is d["models"][0] else
                            "Importance was not calculated for this model. Select the final model under Inspect model, calculate feature importance, then download the report again.")
-        self.heading_at(111, "Limits of this estimate")
-        self.y = 99
-        baseline = d["models"][0]["metrics"][0]
-        win = (chosen["metrics"][0]-baseline)*(1 if cls else -1)>0
-        note = "Results can vary across splits." if win or chosen is d["models"][0] else "This model did not beat the validation baseline. Treat feature rankings cautiously."
-        self.paragraph(note+" Random splitting assumes independent rows. Repeated subjects or time-ordered data may require a different split.")
+        self.heading_at(115, "What to check next")
+        self.y = 104
+        self.paragraph(interpret(d["final"])["action"])
+        self.text(L, 56, "This random split assumes independent rows. For repeated subjects or time-ordered data, review the split design.", 9, MUTED)
 
 
 def render(snapshot):
