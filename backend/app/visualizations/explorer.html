@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DataPilot · Chart explorer</title>
+<script src="/explore/plotly.js"></script>
+<style>
+*{box-sizing:border-box}
+body{--bg:#111814;--card:#1a251f;--ink:#fff6e6;--soft:#b8c2b8;--edge:#34473d;--orange:#ff8448;--green:#60c2a2;--start:#30382a;--end:#583322;--gold:#f4ca64;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;margin:0}
+body.light{--bg:#faf7f0;--card:#fffef9;--ink:#26241d;--soft:#655f53;--edge:#e7e1d5;--orange:#bc4210;--green:#237466;--start:#ffecd9;--end:#f8ce99;--gold:#946200}
+header,article,aside{background:var(--card);border:1px solid var(--edge)}
+nav,main{width:min(1100px,92%);margin:auto}
+nav{display:flex;gap:18px;align-items:center;height:72px}strong{margin-right:auto;font-size:21px;letter-spacing:-1px}
+a{color:var(--soft)}button{background:transparent;color:inherit;cursor:pointer;border:1px solid var(--edge);font:inherit;border-radius:24px;padding:8px 16px}
+section,article,aside{border-radius:21px;padding:24px;min-width:0}
+section{position:relative;overflow:hidden;margin:28px 0 18px;background:linear-gradient(110deg,var(--start) 30%,var(--end))}
+section svg{position:absolute;right:0;top:0;height:100%;width:50%;pointer-events:none}
+section div{position:relative;width:65%}
+h1,h2{margin:0;letter-spacing:-.04em}h1{font-size:34px}h2{font-size:21px}
+p,small{color:var(--soft)}section p{color:inherit;margin:6px 0 18px}
+#upload{background:var(--orange);color:var(--bg);border:none;font-weight:650}
+#layout{display:grid;grid-template-columns:285px 1fr;gap:18px;margin:18px 0}
+aside{align-self:start}#choices{max-height:475px;overflow:auto;margin-top:14px}
+#choices button{border-radius:12px;width:100%;text-align:left;border-color:transparent;padding:10px;margin-bottom:4px}
+#choices button[aria-pressed=true]{background:var(--start);border-color:var(--orange)}
+small{display:block;font-size:12px}#chart{height:365px}#note{border-radius:12px;background:var(--bg);padding:12px;color:var(--ink)}
+main{overflow-wrap:anywhere}#status{color:var(--orange)}[hidden]{display:none!important}
+@media(max-width:760px){#layout{grid-template-columns:1fr}#choices{max-height:160px}section div{width:100%}section svg{opacity:.17}nav{gap:8px;font-size:13px}button{padding:7px 11px}article,aside{padding:15px}}
+
+#view,#boxView{float:right;margin-left:6px;font-size:13px;color:var(--orange);padding:6px 12px}
+#stats{display:flex;gap:10px;margin-bottom:8px}
+#stats div{background:var(--bg);padding:10px 14px;border-radius:14px;flex:1;min-width:0}
+#stats b{font-size:20px}
+#stats div:nth-child(2) b{color:var(--orange)}
+</style>
+<header><nav><strong>DataPilot</strong><a href="/dashboard">Retail overview</a><button id="mode">Light mode</button></nav></header>
+<main>
+<section>
+<svg viewBox="0 0 600 180" preserveAspectRatio="none" aria-hidden="true">
+<circle cx="428" cy="73" r="47" fill="var(--green)" opacity=".65"/>
+<g id="waves"></g></svg>
+<div><h1>Chart explorer</h1><p id="summary">Explore a CSV or Excel file. Choose up to 100 columns and 10 MiB.</p>
+<input id="file" type="file" accept=".xlsx,.csv" hidden><button id="upload">Upload dataset</button></div>
+</section>
+<div id="status" role="status"></div>
+<div id="layout" hidden>
+<aside><h2 id="heading">Charts</h2><div id="choices"></div></aside>
+<article><button id="boxView" hidden></button><button id="view" hidden></button><h2 id="title"></h2><p id="reason"></p><div id="stats" hidden></div><div id="chart"></div><div id="note"></div></article>
+</div>
+<p id="skipped"></p>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+for(let i=0;i<38;i++){
+  const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+  path.setAttribute('fill','none');
+  path.setAttribute('stroke',i<21?'var(--orange)':'var(--green)');
+  path.setAttribute('opacity','.7');
+  path.setAttribute('d',`M0 ${112+i*3} C180 ${168+i*2} 210 ${14+i*5} 350 ${86+i*3} S510 ${14+i*5} 620 ${36+i*3}`);
+  el('waves').append(path);
+}
+const displayName=name=>name.replaceAll('_',' ');
+const labels={heatmap:'Pearson / Spearman',bar:'Category counts',histogram:'Histogram',scatter:'Scatter plot',missing_values:'Missing values'};
+const safe=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const count=(n,word)=>n+' '+word+(n===1?'':'s');
+let report, current=0, method='pearson';
+
+function drawMatrix(spec,color){
+  const names=spec.columns;
+  const ticks=names.map((_,i)=>i);
+  const matrix=names.map(()=>names.map(()=>null));
+  const counts=names.map(()=>names.map(()=>0));
+  for(const item of report.recommendations){
+    if(item.chart==='histogram'){
+      const i=names.indexOf(item.columns[0]);
+      if(i>=0){matrix[i][i]=1;counts[i][i]=item.valid;}
+    }
+    if(item.chart==='scatter'){
+      const [i,j]=item.columns.map(name=>names.indexOf(name));
+      matrix[i][j]=matrix[j][i]=item[method];
+      counts[i][j]=counts[j][i]=item.valid;
+    }
+  }
+  const title=method==='pearson'?'Pearson':'Spearman';
+  el('title').textContent=title+' correlation';
+  el('view').hidden=false;
+  el('view').textContent=method==='pearson'?'Use Spearman':'Use Pearson';
+  el('stats').hidden=true;
+  el('reason').textContent=method==='pearson'?'Compare linear relationships. Hover for the number of complete rows.':'Compare how values rank together. Tied values share an average rank.';
+  const short=names.map((n,i)=>safe((i+1)+'. '+displayName(n).slice(0,22)));
+  const axis={tickmode:'array',tickvals:ticks,ticktext:short,automargin:true,showgrid:false,zeroline:false,fixedrange:true};
+  const height=340+names.length*38;
+  el('chart').style.height=height+'px';
+  const trace={type:'heatmap',x:ticks,y:ticks,z:matrix,customdata:counts,
+    text:names.map(y=>names.map(x=>safe(y)+' × '+safe(x))),
+    hoverongaps:false,xgap:3,ygap:3,zmin:-1,zmax:1,
+    colorscale:[[0,'#ff9459'],[.5,'#f7edd9'],[1,'#5fc8a4']],
+    colorbar:{thickness:10,tickvals:[-1,0,1]},texttemplate:'%{z:.2f}',textfont:{color:'#162319'},
+    hovertemplate:'%{text}<br>'+title+' = %{z:.4f}<br>Rows: %{customdata}<extra></extra>'};
+  const layout={height,margin:{l:35,r:15,t:36,b:35},paper_bgcolor:color('card'),plot_bgcolor:color('card'),
+    font:{color:color('ink'),size:11},xaxis:{...axis,tickangle:-35},yaxis:{...axis,autorange:'reversed'}};
+  el('note').textContent='Orange means negative, cream is near zero and green means positive. Blank cells have insufficient variation or fewer than three complete pairs. Correlation does not establish causation.';
+  Plotly.react('chart',[trace],layout,{responsive:true,displaylogo:false});
+}
+
+const histogramViews=new Set(), boxViews=new Set();
+el('boxView').onclick=()=>{
+  if(boxViews.has(current))boxViews.delete(current);
+  else boxViews.add(current);
+  draw(current);
+};
+function drawBox(spec,layout,color){
+  const b=spec.box;
+  el('reason').textContent='The box spans the middle 50% of values. The line inside marks the median.';
+  const traces=[{type:'box',orientation:'h',y:[0],width:.65,
+    q1:[b.q1],median:[b.median],q3:[b.q3],lowerfence:[b.lower],upperfence:[b.upper],
+    name:'Distribution',boxpoints:false,line:{color:color('green'),width:2.5},
+    fillcolor:'rgba(65,173,141,.28)',whiskerwidth:.55}];
+  if(b.outliers.length)traces.push({type:'scatter',mode:'markers',x:b.outliers,
+    y:b.outliers.map(()=>0),marker:{size:8,color:color('orange'),opacity:.72},
+    hovertemplate:'Potential outlier · %{x}<extra></extra>'});
+  layout.yaxis={visible:false,range:[-1,1]};
+  layout.xaxis.showgrid=true;
+  layout.showlegend=false;
+  layout.height=245;
+  layout.margin.l=24;
+  el('chart').style.height='245px';
+  el('note').textContent=spec.valid+' of '+report.rows+' rows used. '+count(b.outlier_count,'potential outlier')+
+    ' by the 1.5 × IQR rule. All values retained.'+
+    (b.outlier_count>b.outliers.length?' Showing 100 of the flagged values.':'');
+  Plotly.react('chart',traces,layout,{responsive:true,displaylogo:false});
+}
+el('view').onclick=()=>{
+  if(report.recommendations[current].chart==='heatmap'){
+    method=method==='pearson'?'spearman':'pearson';
+    draw(current);
+    return;
+  }
+  if(histogramViews.has(current))histogramViews.delete(current);
+  else histogramViews.add(current);
+  draw(current);
+};
+function draw(index){
+  current=index;
+  const spec=report.recommendations[index], type=spec.chart;
+  const scatter=type==='scatter', hist=type==='histogram', missing=type==='missing_values';
+  const css=getComputedStyle(document.body), color=k=>css.getPropertyValue('--'+k).trim();
+  Array.from(el('choices').children).forEach((b,i)=>b.setAttribute('aria-pressed',String(index===i)));
+  const box=spec.box, showingBox=Boolean(box)&&boxViews.has(index);
+  el('boxView').hidden=!box;
+  el('boxView').textContent=showingBox?(spec.points&&!histogramViews.has(index)?'Show dots':'Show histogram'):'Show box plot';
+  if(type==='heatmap')return drawMatrix(spec,color);
+  el('title').textContent=missing?'Missing values by column':spec.columns.map(displayName).join(' × ');
+  const points=spec.points;
+  const dots=Boolean(points)&&!histogramViews.has(index);
+  el('view').hidden=!points||showingBox;
+  el('view').textContent=dots?'Show histogram':'Show dots';
+  el('stats').hidden=!points&&!box;
+  if(box){
+    const labels=showingBox?['Lower quartile','Median','Upper quartile']:['Minimum','Median','Maximum'];
+    const values=showingBox?[box.q1,box.median,box.q3]:[box.minimum,box.median,box.maximum];
+    el('stats').innerHTML=labels.map((label,j)=>
+      '<div><small>'+label+'</small><b>'+values[j].toLocaleString('en-US',{maximumSignificantDigits:8})+'</b></div>').join('');
+  }else if(points){
+    const i=Math.floor(points.length/2);
+    const median=points.length%2?points[i]:points[i-1]/2+points[i]/2;
+    const values=[points[0],median,points[points.length-1]];
+    el('stats').innerHTML=['Minimum','Median','Maximum'].map((label,j)=>
+      '<div><small>'+label+'</small><b>'+values[j].toLocaleString('en-US',{maximumSignificantDigits:8})+'</b></div>').join('');
+  }
+  el('reason').textContent=dots?'Each dot represents one row. Repeated values stack vertically.':displayName(spec.reason);
+  const axis={automargin:true,gridcolor:color('edge'),zeroline:false};
+  const layout={margin:{l:54,r:24,t:36,b:58},font:{family:'Inter, system-ui, sans-serif',color:color('ink')},
+    paper_bgcolor:color('card'),plot_bgcolor:color('card'),barcornerradius:hist?0:9,
+    xaxis:{...axis,type:hist||scatter?'linear':'category',showgrid:false,title:{text:missing?'Column':safe(displayName(spec.columns[0]))}},
+    yaxis:{...axis,title:{text:scatter?safe(displayName(spec.columns[1])):'Rows'},rangemode:scatter?'normal':'tozero'}};
+  if(showingBox)return drawBox(spec,layout,color);
+  const trace={type:scatter?'scatter':'bar',mode:'markers',y:spec.y,
+    marker:{color:color(scatter?'green':missing?'gold':'orange'),size:11,opacity:.9}};
+  if(scatter&&spec.x.length>300){
+    trace.marker.size=6;
+    trace.marker.opacity=.43;
+  }
+  if(!scatter&&Math.max(...spec.y)<=10)layout.yaxis.dtick=1;
+  if(!hist&&!scatter)layout.bargap=.55;
+  if(dots){
+    const levels=new Map();
+    trace.type='scatter';
+    trace.x=points;
+    trace.y=points.map(x=>{
+      const level=(levels.get(x)||0)+1;
+      levels.set(x,level);
+      return level;
+    });
+    const peak=Math.max(...trace.y);
+    trace.marker={size:Math.min(20,175/peak),color:color('orange'),line:{width:1,color:color('card')}};
+    trace.hovertemplate='Value: %{x}<extra></extra>';
+    layout.yaxis={visible:false,range:[0,peak+1]};
+    layout.xaxis.showline=true;
+    layout.xaxis.linecolor=color('edge');
+    layout.xaxis.showgrid=true;
+    if(levels.size<=8)layout.xaxis.tickvals=Array.from(levels.keys());
+  }else if(hist){
+    const edges=spec.edges;
+    trace.x=spec.y.map((_,i)=>edges[i]/2+edges[i+1]/2);
+    trace.width=spec.y.map((_,i)=>(edges[i+1]-edges[i])*.98);
+    trace.customdata=spec.y.map((_,i)=>'['+edges[i]+', '+edges[i+1]+(i===spec.y.length-1?']':')'));
+    trace.hovertemplate='%{customdata}<br>%{y} rows<extra></extra>';
+  }else{
+    trace.x=scatter?spec.x:spec.x.map(v=>safe(missing?displayName(v):v));
+    trace.hovertemplate=scatter?'x = %{x}<br>y = %{y}<extra></extra>':'%{x}<br>%{y} rows<extra></extra>';
+  }
+  el('note').textContent=missing?count(report.missing,'missing cell')+' across '+count(spec.columns.length,'column')+'.':
+    spec.valid+' of '+report.rows+' rows used.'+(scatter&&spec.valid>spec.x.length?' Showing a sample of 1,500 points.':
+    scatter&&spec.valid<30?' Small sample. Interpret the pattern cautiously.':'');
+  if(scatter){
+    const fmt=v=>v==null?'undefined':v.toFixed(3);
+    el('note').textContent+=' Pearson '+fmt(spec.pearson)+' · Spearman '+fmt(spec.spearman)+'.';
+  }
+  el('chart').style.height=dots?'240px':'365px';
+  layout.height=dots?240:365;
+  Plotly.react('chart',[trace],layout,{responsive:true,displaylogo:false,toImageButtonOptions:{format:'png',filename:'datapilot-chart'}});
+}
+function render(data){
+  histogramViews.clear();
+  boxViews.clear();
+  report=data;
+  method='pearson';
+  const items=data.recommendations.slice();
+  const numeric=data.columns.filter(c=>c.role==='numeric').slice(0,8).map(c=>c.name);
+  if(items.some(s=>s.chart==='scatter')){
+    items.unshift({chart:'heatmap',columns:numeric});
+  }
+  report={...data,recommendations:items};
+  el('summary').textContent=data.filename+' · '+count(data.rows,'row')+' · '+count(data.columns.length,'column')+' · '+count(data.missing,'missing cell');
+  el('layout').hidden=!items.length;
+  el('heading').textContent='Charts ('+items.length+')';
+  el('choices').replaceChildren();
+  items.forEach((spec,i)=>{
+    const button=document.createElement('button'), caption=document.createElement('small');
+    button.textContent=spec.chart==='heatmap'?'Correlation heatmap':spec.chart==='missing_values'?'Missing values':spec.columns.map(displayName).join(' × ');
+    caption.textContent=spec.points?'Dots / histogram':spec.chart==='missing_values'?'Data quality':labels[spec.chart];
+    button.append(caption);
+    button.onclick=()=>draw(i);
+    el('choices').append(button);
+  });
+  const excluded=data.columns.filter(c=>!['numeric','categorical'].includes(c.role));
+  el('skipped').textContent=(excluded.length?'Skipped for individual charts: '+excluded.map(c=>c.name+' ('+c.role.replaceAll('_',' ')+')').join(', ')+'. ':'')+
+    (data.pair_search_limited?'Scatter plots use the first eight numeric columns.':'');
+  el('status').textContent=items.length?'':'No suitable charts. Try columns with more variation.';
+  if(items.length)draw(0);
+}
+el('mode').onclick=()=>{
+  const light=document.body.classList.toggle('light');
+  el('mode').textContent=light?'Dark mode':'Light mode';
+  if(report?.recommendations.length)draw(current);
+};
+el('upload').onclick=()=>el('file').click();
+el('file').onchange=async event=>{
+  const file=event.target.files[0];
+  if(!file)return;
+  const form=new FormData();
+  form.append('file',file);
+  el('upload').disabled=true;
+  el('status').textContent='Reading dataset…';
+  try{
+    const response=await fetch('/visualizations/explore',{method:'POST',body:form});
+    const data=await response.json();
+    if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Check your file.');
+    render(data);
+  }catch(error){el('status').textContent=error.message;}
+  finally{el('upload').disabled=false;event.target.value='';}
+};
+</script></html>

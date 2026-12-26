@@ -1,4 +1,6 @@
 from fastapi import FastAPI
+from backend.app.api.explorer import router as explorer_router
+from backend.app.api.chart_suggestions import router as suggestions_router
 from backend.app.api.dashboard import router as dashboard_router
 
 from backend.app.api.upload import router as upload_router
@@ -42,6 +44,8 @@ app.include_router(group_analysis_router)
 # Cross-tabulation analysis
 app.include_router(crosstab_router)
 app.include_router(dashboard_router)
+app.include_router(suggestions_router)
+app.include_router(explorer_router)
 
 
 @app.get("/")
