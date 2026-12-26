@@ -256,6 +256,7 @@ function showTargets(){
   for(const id of ['overview','layout','downloadPDF','skipped'])el(id).hidden=true;
   for(const id of ['overviewTab','chartsTab'])el(id).setAttribute('aria-pressed','false');
   el('ml').hidden=false;
+  redrawEvaluation();
   el('mlTab').setAttribute('aria-pressed','true');
   document.querySelector('h1').textContent='Machine learning';
 }
@@ -371,6 +372,7 @@ document.getElementById('prepare').onclick=async function(){
 let trainingController;
 function resetTraining(){
   trainingController?.abort();
+  clearEvaluation();
   el('training').hidden=true;
   el('results').replaceChildren();
   el('train').disabled=false;
@@ -417,6 +419,7 @@ function renderComparison(panel,data){
   node(panel,'p',message+' Results can vary across splits.','comparison');
   node(panel,'small',classification?'The baseline always predicts the most frequent training class.':
     'The baseline always predicts the median target value from the fitting rows.');
+  buildEvaluation(panel,data,best,classification,format);
 }
 
 document.getElementById('train').onclick=async function(){
@@ -430,6 +433,7 @@ document.getElementById('train').onclick=async function(){
   this.disabled=true;
   el('prepare').disabled=true;
   this.textContent='Training…';
+  clearEvaluation();
   panel.textContent='Fitting four models and a baseline…';
   try{
     const response=await fetch('/ml/train',{method:'POST',body:form,signal:controller.signal});
@@ -447,3 +451,101 @@ document.getElementById('train').onclick=async function(){
     }
   }
 };
+
+let redrawEvaluation=()=>{};
+function clearEvaluation(){
+  const plot=document.querySelector('#evaluation .diagnostic');
+  if(plot)Plotly.purge(plot);
+  redrawEvaluation=()=>{};
+}
+
+function buildEvaluation(panel,data,best,classification,format){
+  const root=node(panel,'div');
+  root.id='evaluation';
+  const metric=classification?'accuracy':'MAE';
+  node(root,'h2','Validation '+metric+' by model');
+  const maximum=classification?1:Math.max(...data.models.map(m=>m.metrics[0]))||1;
+  data.models.forEach((model,i)=>{
+    const row=node(root,'div',undefined,'evalBar');
+    node(row,'span',model.name);
+    const track=node(row,'div',undefined,i?'track':'track baseline');
+    node(track,'div').style.width=(100*model.metrics[0]/maximum)+'%';
+    node(row,'span',format(model.metrics[0]));
+  });
+  const controls=node(root,'div',undefined,'controls');
+  const model=node(node(controls,'label','Inspect model'),'select');
+  model.id='inspectModel';
+  data.models.forEach((row,i)=>model.add(new Option(row.name,i)));
+  model.value=String(data.models.indexOf(best));
+  const view=node(node(controls,'label','Validation chart'),'select');
+  view.id='evalView';
+  if(classification)view.add(new Option('Confusion matrix','matrix'));
+  else{
+    view.add(new Option('Actual vs predicted','actual'));
+    view.add(new Option('Residuals','residual'));
+  }
+  const summary=node(root,'div'), plot=node(root,'div',undefined,'diagnostic');
+  const notes=node(root,'div');
+  redrawEvaluation=()=>{
+    if(el('ml').hidden)return;
+    summary.replaceChildren();
+    notes.replaceChildren();
+    const selected=data.models[Number(model.value)], d=selected.detail;
+    const validation=selected.metrics[0];
+    node(summary,'b','Fitting '+metric+' '+format(d.fit)+' · Validation '+metric+' '+format(validation));
+    const rule=classification?'accuracy drops by at least 10 percentage points':'MAE rises by more than 25%';
+    if(d.large_gap)node(summary,'p','Possible overfitting. Validation performance is worse than fitting performance.','warning');
+    node(summary,'p','A warning appears when '+rule+' from fitting to validation. This is a screening rule.','');
+    const style=getComputedStyle(document.body), color=k=>style.getPropertyValue('--'+k).trim();
+    const axis={gridcolor:color('edge'),zeroline:false,automargin:true};
+    const layout={paper_bgcolor:color('card'),plot_bgcolor:color('card'),font:{color:color('ink')},
+      showlegend:false,margin:{l:50,r:18,t:18,b:48},xaxis:{...axis},yaxis:{...axis}};
+    let traces;
+    if(classification){
+      const ids=d.labels.map((_,i)=>i);
+      const ticks={tickmode:'array',tickvals:ids,ticktext:d.labels.map((v,i)=>d.labels.length>6||v.length>16?String(i+1):safe(v))};
+      Object.assign(layout.xaxis,ticks,{title:{text:'Predicted class'}});
+      Object.assign(layout.yaxis,ticks,{title:{text:'Actual class'},autorange:'reversed'});
+      plot.style.height=Math.max(300,d.labels.length*30)+'px';
+      traces=[{type:'heatmap',z:d.matrix,x:ids,y:ids,zmin:0,showscale:false,
+        colorscale:[[0,'#f6edd7'],[1,'#62c6a7']],xgap:2,ygap:2,
+        texttemplate:d.labels.length>9?'':'%{z}',textfont:{color:'#10241c'},
+        hovertemplate:'Actual %{customdata[0]}<br>Predicted %{customdata[1]}<br>%{z} rows<extra></extra>',
+        customdata:d.labels.map(a=>d.labels.map(b=>[safe(a),safe(b)]))}];
+      const hits=d.matrix.reduce((sum,row,i)=>sum+row[i],0);
+      node(notes,'p',formatNumber(hits)+' of '+formatNumber(data.validation_rows)+' predictions were correct. The diagonal counts correct predictions.');
+      const table=node(node(notes,'div',undefined,'evalScroll'),'table');
+      const header=node(node(table,'thead'),'tr');
+      for(const title of ['Class','Precision','Recall','F1','Rows'])node(header,'th',title).scope='col';
+      const body=node(table,'tbody');
+      d.labels.forEach((label,i)=>{
+        const row=node(body,'tr');
+        node(row,'th',(i+1)+'. '+label).scope='row';
+        for(const values of [d.precision,d.recall,d.f1])node(row,'td',format(values[i]));
+        node(row,'td',formatNumber(d.support[i]));
+      });
+      node(notes,'small','Precision measures how often a predicted label was correct. Recall measures how many actual cases were found. An unpredicted class receives zero precision.');
+    }else{
+      const residual=view.value==='residual';
+      const x=residual?d.predicted:d.actual;
+      const y=residual?d.actual.map((v,i)=>v-d.predicted[i]):d.predicted;
+      const extent=residual?x:x.concat(y);
+      const low=Math.min(...extent), high=Math.max(...extent);
+      const domain=low===high?[low-1,high+1]:[low,high];
+      layout.xaxis.title={text:residual?'Predicted':'Actual'};
+      layout.yaxis.title={text:residual?'Actual − predicted':'Predicted'};
+      traces=[{type:'scatter',x:domain,y:residual?[0,0]:domain,mode:'lines',hoverinfo:'skip',
+        line:{dash:'dash',color:color('orange')}},
+        {type:'scatter',mode:'markers',x,y,marker:{color:color('green'),opacity:.6,size:7},
+         hovertemplate:(residual?'Predicted %{x}<br>Residual':'Actual %{x}<br>Predicted')+' %{y}<extra></extra>'}];
+      node(notes,'p',residual?'Points above zero are underpredictions. Points below zero are overpredictions.':
+        'The dashed line marks perfect predictions. Points farther away have larger errors.');
+      node(notes,'p',d.r2===null?'R² is undefined for these validation values.':
+        'Validation R² = '+d.r2.toFixed(3)+'. '+(d.r2<0?'Squared error exceeds that of predicting the validation mean.':'A value of 1 means a perfect fit. Zero matches the squared error of predicting the validation mean.'));
+      node(notes,'small',formatNumber(x.length)+' points shown. Metrics use all '+formatNumber(data.validation_rows)+' validation rows.');
+    }
+    Plotly.react(plot,traces,layout,{responsive:true,displaylogo:false,displayModeBar:false});
+  };
+  model.onchange=view.onchange=redrawEvaluation;
+  redrawEvaluation();
+}

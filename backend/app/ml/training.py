@@ -10,6 +10,7 @@ from sklearn.metrics import accuracy_score, f1_score, mean_absolute_error, root_
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 
 from .preprocessing import prepare
+from .evaluation import diagnostics
 
 training_slot = BoundedSemaphore(1)
 
@@ -50,7 +51,8 @@ def compare(frame, target, task):
                        root_mean_squared_error(actual, predictions)]
         if not all(math.isfinite(v) for v in metrics):
             raise ValueError("Rescale extreme numeric values before training.")
-        results.append({"name": name, "metrics": list(map(float, metrics))})
+        detail = diagnostics(classify, inner.y_train, model.predict(inner.train), actual, predictions)
+        results.append({"name": name, "metrics": list(map(float, metrics)), "detail": detail})
     return {"target": outer.summary["target"], "task": task, "models": results,
             "fit_rows": len(inner.y_train), "validation_rows": len(inner.y_test),
             "reserved_rows": len(outer.y_test), "excluded_rows": outer.summary["excluded_rows"],

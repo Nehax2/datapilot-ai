@@ -87,6 +87,18 @@ button:disabled{opacity:.55;cursor:default}
 #results .lead{color:var(--green);font-weight:650}
 #results .comparison{border-left:3px solid var(--orange);padding-left:13px;color:var(--ink)}
 @media(max-width:600px){#results table{font-size:12px}#results th,#results td{padding:9px 3px}}
+#evaluation{margin-top:22px;border-top:1px solid var(--edge);padding-top:20px}
+#evaluation select{background:var(--bg);color:var(--ink);font:inherit;border:1px solid var(--edge);border-radius:10px;padding:8px;max-width:100%}
+#evaluation .controls{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:18px 0}
+#evaluation .controls label{display:grid;gap:5px;max-width:100%;color:var(--soft)}
+#evaluation .diagnostic{height:340px;min-width:0}
+#evaluation .evalScroll{overflow:auto;max-width:100%}
+#evaluation .evalScroll table{min-width:445px}
+#evaluation .warning{color:var(--gold)}
+#evaluation .evalBar{display:grid;align-items:center;gap:10px;grid-template-columns:minmax(90px,1fr) 2fr minmax(70px,auto);font-size:14px;margin:9px 0}
+#evaluation .evalBar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+#evaluation .track div{background:var(--green)}
+#evaluation .baseline div{background:var(--orange)}
 </style>
 <header><nav><strong>DataPilot</strong><a href="/dashboard">Retail overview</a><button id="mode">Light mode</button></nav></header>
 <main>
@@ -365,7 +377,8 @@ function render(data,filtering=false){
 el('mode').onclick=()=>{
   const light=document.body.classList.toggle('light');
   el('mode').textContent=light?'Dark mode':'Light mode';
-  if(!el('overview').hidden)paintOverview();
+  if(!el('ml').hidden)redrawEvaluation();
+  else if(!el('overview').hidden)paintOverview();
   else if(!el('layout').hidden && report?.recommendations.length)draw(current);
 };
 el('upload').onclick=()=>el('file').click();
