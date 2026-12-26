@@ -121,3 +121,21 @@ def _run_training(file, filters, target, task, operation, *args):
         raise HTTPException(400, "Check numeric ranges and column types before training.") from exc
     finally:
         training_slot.release()
+
+
+@router.post("/ml/predict", tags=["Machine learning"])
+def predict_row(response: Response, key: str = Form(...), inputs: str = Form(...)):
+    import json
+    from backend.app.ml.prediction import predict
+
+    response.headers["Cache-Control"] = "no-store"
+    if len(inputs) > 100000 or len(key) > 100:
+        raise HTTPException(400, "Prediction request too large.")
+    try:
+        return predict(key, json.loads(inputs))
+    except LookupError as exc:
+        raise HTTPException(410, "This model is no longer available. Its session has ended.") from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except (ArithmeticError, TypeError, RecursionError) as exc:
+        raise HTTPException(400, "Check the input values and ranges.") from exc

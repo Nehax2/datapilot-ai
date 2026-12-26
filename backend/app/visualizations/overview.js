@@ -455,6 +455,7 @@ document.getElementById('train').onclick=async function(){
 
 let redrawEvaluation=()=>{};
 function clearEvaluation(){
+  scenarioController?.abort();
   finalController?.abort();
   importanceController?.abort();
   const plot=document.querySelector('#evaluation .diagnostic');
@@ -555,7 +556,7 @@ function buildEvaluation(panel,data,best,classification,format){
   redrawEvaluation();
 }
 
-// Keep only summary scores for this upload. Changing views must not reopen model selection.
+// Keep scores and a temporary prediction handle for this upload. Changing views must not reopen model selection.
 const finalTests=new WeakMap();
 let finalController;
 function buildFinalTest(panel,data,suggestion,classification,format){
@@ -636,7 +637,8 @@ function buildFinalTest(panel,data,suggestion,classification,format){
       delta===0?'The selected model matched the baseline on test '+labels[0]+'.':
       'Test '+labels[0]+' was '+difference+(delta>0?' higher':' lower')+' than the baseline. '+
       (better?'The selected model performed better on this split.':'The baseline performed better on this split.'),'comparison');
-    node(root,'small','This holdout has been used. Keep the model choice fixed. For further tuning, evaluate on fresh data. Only scores are kept for this upload in this tab.');
+    node(root,'small','This holdout has been used. Keep the model choice fixed. For further tuning, evaluate on fresh data.');
+    buildScenarios(panel,result,same,better);
   }
 }
 
@@ -719,6 +721,118 @@ function importancePanel(root,data){
       const weak=classification?selected.metrics[0]<=data.models[0].metrics[0]:selected.metrics[0]>=data.models[0].metrics[0];
       if(weak)node(panel,'p','This model did not beat the validation baseline on the primary metric. Interpret the ranking cautiously.','warning');
       node(panel,'p','Positive values mean the model performed worse after shuffling. Negative values mean it performed better. Related inputs can mask each other’s importance. These scores do not establish cause and effect.');
+    }
+  };
+}
+
+let scenarioController;
+function buildScenarios(panel,result,same,better){
+  const config=result.predictor;
+  const root=node(panel,'div');
+  root.id='scenarios';
+  const name=displayName(result.target);
+  const numeric=result.task==='regression';
+  const format=value=>typeof value==='number'?value.toLocaleString('en-US',{maximumSignificantDigits:7}):value;
+  const percent=value=>(100*value).toFixed(2)+'%';
+  node(root,'h2','What if? · '+name);
+  if(same){
+    node(root,'p',result.selected.name+' always predicts '+format(config.constant)+'. It ignores the inputs, so every scenario has the same result.','comparison');
+    return;
+  }
+  node(root,'p',result.selected.name+' · '+formatNumber(result.training_rows)+' training rows. Start with training medians and most frequent categories, then change one input to compare predictions.');
+  if(!better)node(root,'p','This model did not beat the baseline on the final test. Treat these estimates cautiously.','caution');
+  const form=node(root,'form');
+  const grid=node(form,'div',undefined,'taskFields');
+  const controls=config.fields.map(f=>{
+    const label=node(grid,'label',displayName(f.name));
+    const number=f.kind==='number';
+    const input=node(label,number?'input':'select');
+    if(number){
+      input.type='number';
+      input.step='any';
+      input.required=true;
+      node(label,'small','Training range '+format(f.min)+' to '+format(f.max));
+    }else{
+      for(const choice of f.choices)input.add(new Option(choice,choice));
+    }
+    input.value=String(f.default);
+    return input;
+  });
+  const actions=node(form,'div',undefined,'actions');
+  const run=node(actions,'button','Predict '+name);
+  run.type='submit';
+  const reset=node(actions,'button','Reset inputs');
+  reset.type='button';
+  const output=node(root,'div');
+  output.setAttribute('aria-live','polite');
+  node(root,'small','Estimates describe model behavior. Changes do not establish cause and effect. Models stay in server memory for up to 30 minutes, limited to the four most recent models. Reloading the page ends access.');
+  let previous;
+  function clear(){
+    scenarioController?.abort();
+    output.replaceChildren();
+    run.disabled=false;
+  }
+  form.oninput=clear;
+  reset.onclick=()=>{
+    clear();
+    previous=undefined;
+    controls.forEach((control,i)=>control.value=String(config.fields[i].default));
+  };
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    clear();
+    const controller=new AbortController();
+    scenarioController=controller;
+    const values=Object.fromEntries(config.fields.map((f,i)=>[f.name,
+      f.kind==='number'?controls[i].valueAsNumber:controls[i].value]));
+    const body=new FormData();
+    body.append('key',config.key);
+    body.append('inputs',JSON.stringify(values));
+    run.disabled=true;
+    output.textContent='Predicting…';
+    try{
+      const response=await fetch('/ml/predict',{method:'POST',body,signal:controller.signal});
+      const data=await response.json();
+      if(controller.signal.aborted)return;
+      if(!response.ok)throw Error(typeof data.detail==='string'?data.detail:'Check your inputs.');
+      output.replaceChildren();
+      const card=node(output,'div',undefined,'answer');
+      node(card,'small','Predicted '+name);
+      node(card,'strong',format(data.value));
+      if(numeric){
+        const [low,high]=config.target_range;
+        if(data.value<low||data.value>high)node(card,'p','This prediction falls outside the observed training values for '+name+' ('+format(low)+' to '+format(high)+'). Check whether it is plausible.','caution');
+      }
+      if(data.outside.length)node(card,'p','Outside the training range · '+data.outside.map(displayName).join(', ')+'. This estimate may be unreliable.','caution');
+      if(numeric){
+        node(card,'small','Average absolute error on the final test · '+format(result.selected.metrics[0]));
+      }else{
+        for(const item of data.probabilities){
+          const line=node(card,'div',undefined,'prob');
+          node(line,'span',item.label);
+          const bar=node(line,'progress');
+          bar.max=1;
+          bar.value=item.probability;
+          bar.setAttribute('aria-label',item.label);
+          node(line,'b',percent(item.probability));
+        }
+        node(card,'small','Model probabilities may be poorly calibrated. Final test accuracy was '+percent(result.selected.metrics[0])+'.');
+      }
+      if(previous){
+        const changes=config.fields.filter(f=>values[f.name]!==previous.values[f.name]);
+        const delta=numeric?data.value-previous.value:0;
+        node(card,'p','Previous prediction · '+format(previous.value)+(numeric?' · Change '+(delta>0?'+':'')+format(delta):''),'comparison');
+        if(changes.length){
+          const detail=node(card,'details');
+          node(detail,'summary','Changed inputs ('+changes.length+')');
+          for(const f of changes)node(detail,'p',displayName(f.name)+' · '+previous.values[f.name]+' → '+values[f.name]);
+        }
+      }
+      previous={value:data.value,values};
+    }catch(error){
+      if(!controller.signal.aborted)output.textContent=error.message;
+    }finally{
+      if(!controller.signal.aborted)run.disabled=false;
     }
   };
 }

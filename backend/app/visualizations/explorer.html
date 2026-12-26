@@ -119,6 +119,19 @@ button:disabled{opacity:.55;cursor:default}
   #importance summary{grid-template-columns:minmax(0,1fr) auto}
   #importance .scale{grid-column:1/-1;grid-row:2}
 }
+#scenarios{margin-top:26px;padding-top:22px;border-top:1px solid var(--edge)}
+#scenarios .taskFields{grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))}
+#scenarios label{display:flex;flex-direction:column;gap:6px;min-width:0}
+#scenarios input,#scenarios select{padding:10px 12px;border:1px solid var(--edge);color:var(--ink);background:var(--bg);border-radius:10px;width:100%;font:inherit}
+#scenarios .actions{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}
+#scenarios button[type=submit]{background:var(--orange);color:var(--bg);font-weight:650}
+#scenarios .caution{color:var(--gold)}
+#scenarios .answer{background:var(--bg);border-radius:14px;padding:18px;margin-bottom:14px}
+#scenarios .answer strong{display:block;color:var(--green);font-size:28px}
+#scenarios .prob{display:grid;grid-template-columns:1fr 2fr auto;align-items:center;gap:14px;margin:10px 0}
+#scenarios .prob progress{width:100%;min-width:0;accent-color:var(--green)}
+#scenarios details{margin:10px 0}
+#scenarios summary{cursor:pointer;color:var(--soft)}
 </style>
 <header><nav><strong>DataPilot</strong><a href="/dashboard">Retail overview</a><button id="mode">Light mode</button></nav></header>
 <main>
