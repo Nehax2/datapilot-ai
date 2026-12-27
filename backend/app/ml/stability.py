@@ -1,6 +1,7 @@
 """Compare models on the same validation folds, leaving the final holdout aside."""
 from statistics import mean, pstdev
 
+from sklearn.base import clone
 from sklearn.model_selection import KFold, StratifiedKFold
 
 from .preprocessing import prepare_fold, split_target
@@ -10,7 +11,7 @@ from .training import candidates, check_size, score_metrics
 FOLDS = 5
 
 
-def cross_validate(frame, target, task):
+def cross_validate(frame, target, task, options=None):
     check_size(frame)
     frame, train, reserved = split_target(frame, target, task)
     classify = task == "classification"
@@ -28,7 +29,9 @@ def cross_validate(frame, target, task):
         except ValueError as exc:
             raise ValueError(f"Fold {fold} could not be prepared. {exc}") from exc
         sizes.append(len(valid))
-        for name, model in candidates(classify):
+        models = candidates(classify) if options is None else options.items()
+        for name, template in models:
+            model = clone(template)
             model.fit(split.train, split.y_train)
             predicted = model.predict(split.test)
             metrics = score_metrics(split.y_test, predicted, classify)

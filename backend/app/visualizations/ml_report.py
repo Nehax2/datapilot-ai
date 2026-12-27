@@ -93,7 +93,7 @@ class MLReport(Report):
         for x, title in [(L,"Model"), (205,"Higher is better" if cls else "Lower is better"), (448,primary), (R,secondary)]:
             self.text(x, 231, title, 9, MUTED, True, right=x>205)
         for i, m in enumerate(d["models"]):
-            y = 209-22*i
+            y = 209-19*i
             color = GREEN if m is chosen else INK
             a, b = m["metrics"]
             self.text(L, y, m["name"], 10, color, m is chosen, 163)
@@ -101,7 +101,9 @@ class MLReport(Report):
             self.rect(205, y+1, 151*a/maximum, 6, ORANGE if not i else GREEN)
             self.text(448, y, metric(a, cls), 9, color, True, 85, True)
             self.text(R, y, metric(b, cls), 9, color, True, 99, True)
-        self.text(L, 85, "The final model and preprocessing were refitted on all training rows after selection.", 9, MUTED)
+        note = ("The sixth option was tuned using training folds. Validation scores overlap the search."
+                if len(d["models"]) == 6 else "The final model and preprocessing were refitted on all training rows after selection.")
+        self.text(L, 85, note, 9, MUTED)
         self.text(L, 68, "The test set has been used. Evaluate future changes on fresh data.", 9, INK, True)
 
     def scatter(self, detail):
@@ -211,7 +213,7 @@ class MLReport(Report):
 def render(snapshot):
     d = snapshot
     final = d["final"]
-    if d["task"] not in ("classification","regression") or len(d["models"]) != 5:
+    if d["task"] not in ("classification","regression") or len(d["models"]) not in (5, 6):
         raise ValueError
     if any((s["target"],s["task"]) != (d["target"],d["task"]) for s in [d["prep"], final]):
         raise ValueError

@@ -5,7 +5,8 @@ from threading import BoundedSemaphore
 from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.ensemble import (GradientBoostingClassifier, GradientBoostingRegressor,
                               RandomForestClassifier, RandomForestRegressor)
-from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.base import clone
+from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
 from sklearn.metrics import accuracy_score, f1_score, mean_absolute_error, root_mean_squared_error
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 
@@ -31,6 +32,34 @@ def candidates(classify):
     yield "Random forest", forest(n_estimators=60, max_depth=12, min_samples_leaf=2,
                                   random_state=42, n_jobs=1)
     yield "Gradient boosting", boost(n_estimators=50, max_depth=2, random_state=42)
+
+
+def logistic_setting(model, alpha):
+    """Prefer alpha when available, using equivalent inverse strength on older releases."""
+    params = {"alpha": alpha} if "alpha" in model.get_params() else {"C": 1 / alpha}
+    return clone(model).set_params(**params)
+
+
+def configurations(classify):
+    """Only server-defined settings are accepted, including at final refit."""
+    for name, model in candidates(classify):
+        if name == "Linear regression":
+            for alpha in (0.1, 1, 10):
+                yield name, f"Ridge (alpha={alpha})", Ridge(alpha=alpha, solver="lsqr")
+        elif name == "Logistic regression":
+            for alpha in (100, 10, 0.1):
+                yield name, f"Logistic (alpha={alpha})", logistic_setting(model, alpha)
+        elif name in ("Decision tree", "Random forest", "Gradient boosting"):
+            depths = {"Decision tree": (2, 4, 6), "Random forest": (3, 6, 9),
+                      "Gradient boosting": (1, 3, 4)}
+            for depth in depths[name]:
+                yield name, f"{name} (depth={depth})", clone(model).set_params(max_depth=depth)
+
+
+def available_models(classify):
+    models = dict(candidates(classify))
+    models.update((name, model) for _, name, model in configurations(classify))
+    return models
 
 
 def check_size(frame):
@@ -84,7 +113,7 @@ def score_metrics(actual, predicted, classify):
 def finalize(frame, target, task, selection):
     """Refit a fixed choice and the reference baseline on the entire outer training set."""
     classify = task == "classification"
-    choices = dict(candidates(classify))
+    choices = available_models(classify)
     if selection not in choices:
         raise ValueError("Choose a model available for this prediction task.")
     split = _outer_split(frame, target, task)

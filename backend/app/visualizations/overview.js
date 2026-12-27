@@ -491,8 +491,7 @@ function renderComparison(panel,data){
   node(panel,'small',classification?'The baseline always predicts the most frequent training class.':
     'The baseline always predicts the median target value from the fitting rows.');
   buildStability(panel,classification,format);
-  buildEvaluation(panel,data,best,classification,format);
-  buildFinalTest(panel,data,gain>0?best:rows[0],classification,format);
+  buildTuning(panel,data,best,gain>0?best:rows[0],classification,format);
 }
 
 document.getElementById('train').onclick=async function(){
@@ -528,6 +527,7 @@ document.getElementById('train').onclick=async function(){
 
 let redrawEvaluation=()=>{};
 function clearEvaluation(){
+  tuningController?.abort();
   stabilityController?.abort();
   reportController?.abort();
   batchController?.abort();
@@ -662,7 +662,8 @@ function buildFinalTest(panel,data,suggestion,classification,format){
     const controller=new AbortController();
     finalController=controller;
     const group=el('featurePicker').querySelector('fieldset');
-    group.disabled=el('prepare').disabled=el('train').disabled=true;
+    const tuning=el('tuning').querySelector('fieldset');
+    tuning.disabled=group.disabled=el('prepare').disabled=el('train').disabled=true;
     button.disabled=chooser.disabled=true;
     status.textContent='Refitting and evaluating…';
     const form=new FormData();
@@ -677,6 +678,8 @@ function buildFinalTest(panel,data,suggestion,classification,format){
       const result=await response.json();
       if(controller.signal.aborted)return;
       if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Check the model and data.');
+      result.search=data.search;
+      el('tuning').querySelector('[role=status]').textContent='Tuning is locked because the final test has been used.';
       result.excludedInputs=[...omittedInputs];
       history.set(key,result);
       lockPicker();
@@ -684,7 +687,7 @@ function buildFinalTest(panel,data,suggestion,classification,format){
     }catch(error){
       if(controller.signal.aborted)return;
       status.textContent=error.message;
-      group.disabled=button.disabled=chooser.disabled=false;
+      tuning.disabled=group.disabled=button.disabled=chooser.disabled=false;
     }finally{
       if(!controller.signal.aborted)el('prepare').disabled=el('train').disabled=false;
     }
@@ -1187,4 +1190,104 @@ function buildStability(panel,classification,format){
     };
     select.onchange();
   }
+}
+
+let tuningController;
+function buildTuning(panel,data,best,suggestion,classification,format){
+  const root=node(panel,'div');
+  root.id='tuning';
+  node(root,'h2','Hyperparameter tuning');
+  node(root,'p','Compare the original settings with three alternatives on the same five training folds. Each fold refits preprocessing. The final test stays separate.');
+  const fields=node(root,'fieldset');
+  fields.setAttribute('aria-label','Tune a model');
+  const label=node(fields,'label','Model to tune');
+  const select=node(label,'select');
+  for(const m of data.models.slice(1))select.add(new Option(m.name,m.name));
+  const run=node(fields,'button','Tune model');
+  run.type='button';
+  const hint=node(root,'small');
+  select.onchange=()=>{
+    hint.textContent=select.value==='Linear regression'?'Compare ordinary least squares with Ridge regression. Larger alpha values shrink coefficients more.':
+      select.value==='Logistic regression'?'Larger alpha values shrink coefficients more.':
+      'Depth limits how many decisions a tree can make along one path.';
+  };
+  const status=node(root,'p');
+  status.setAttribute('role','status');
+  const output=node(root,'div');
+  const saved=savedTest();
+  select.value=saved?.search?.family||best.name;
+  select.onchange();
+  const lower=node(panel,'div');
+  function refresh(search){
+    importanceController?.abort();
+    const plot=lower.querySelector('.diagnostic');
+    if(plot)Plotly.purge(plot);
+    lower.replaceChildren();
+    const extra=search?.validation;
+    const current={...data,search,models:extra?[...data.models,extra]:data.models};
+    buildEvaluation(lower,current,extra||best,classification,format);
+    buildFinalTest(lower,current,suggestion,classification,format);
+  }
+  function show(search){
+    output.replaceChildren();
+    const [baseline,original]=search.models;
+    const winner=search.models.find(m=>m.name===search.winner);
+    const metric=classification?'accuracy':'MAE';
+    node(output,'h3',search.family+' · '+formatNumber(search.training_rows)+' training rows');
+    const table=node(node(output,'div',undefined,'scoreScroll'),'table');
+    table.setAttribute('aria-label','Tuning results');
+    const head=node(node(table,'thead'),'tr');
+    for(const title of ['Configuration','Mean '+metric,classification?'Mean Macro F1':'Mean RMSE','Wins vs baseline'])
+      node(head,'th',title).scope='col';
+    const body=node(table,'tbody');
+    for(const m of search.models){
+      const row=node(body,'tr');
+      if(m===winner)row.className='lead';
+      node(row,'th',m===original?'Original · '+search.setting:m.name).scope='row';
+      for(const score of m.mean)node(row,'td',format(score));
+      node(row,'td',m===baseline?'—':m.wins+' / 5');
+    }
+    const diff=Math.abs(winner.mean[0]-original.mean[0]);
+    const amount=classification?(100*diff).toFixed(2)+' percentage points':format(diff);
+    node(output,'p',search.validation?winner.name+(classification?' raised mean accuracy by ':' reduced mean MAE by ')+amount+
+      ' compared with the original. It is available under Inspect model and Final model.':
+      'The original settings matched or beat all alternatives on mean '+metric+'.','comparison');
+    if(classification?winner.mean[0]<=baseline.mean[0]:winner.mean[0]>=baseline.mean[0])
+      node(output,'p','Even the best configuration did not beat the baseline on mean '+metric+'.','caution');
+    node(output,'small','The search used the validation rows, so these scores may be optimistic. The final suggestion still uses the original models. Running another search replaces this result.');
+  }
+  refresh(saved?.search);
+  if(saved?.search)show(saved.search);
+  if(saved){
+    fields.disabled=true;
+    status.textContent='Tuning is locked because the final test has been used.';
+  }
+  run.onclick=async()=>{
+    const controller=new AbortController();
+    tuningController=controller;
+    fields.disabled=true;
+    const finalButton=lower.querySelector('#finalTest button');
+    finalButton.disabled=true;
+    status.textContent='Comparing four configurations and a baseline across five folds…';
+    const form=new FormData();
+    form.append('file',originalFile);
+    form.append('filters',JSON.stringify([...activeFilters]));
+    form.append('target',el('target').value);
+    form.append('excluded',JSON.stringify([...omittedInputs]));
+    form.append('task',data.task);
+    form.append('model',select.value);
+    try{
+      const response=await fetch('/ml/tune',{method:'POST',body:form,signal:controller.signal});
+      const result=await response.json();
+      if(controller.signal.aborted)return;
+      if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Could not tune this model.');
+      show(result);
+      refresh(result);
+      status.textContent='Search complete. Review the final model choice before using the test set.';
+    }catch(error){
+      if(!controller.signal.aborted)status.textContent=error.message;
+    }finally{
+      if(!controller.signal.aborted)fields.disabled=finalButton.disabled=false;
+    }
+  };
 }

@@ -120,6 +120,15 @@ def explain_model(response: Response, file: UploadFile = File(...), target: int 
     return _run_training(file, filters, target, task, excluded, explain, model)
 
 
+@router.post("/ml/tune", tags=["Machine learning"])
+def tune_model(response: Response, file: UploadFile = File(...), target: int = Form(...),
+                  task: str = Form(...), model: str = Form(...), filters: str = Form("[]"), excluded: str = Form("[]")):
+    from backend.app.ml.tuning import tune
+
+    response.headers["Cache-Control"] = "no-store"
+    return _run_training(file, filters, target, task, excluded, tune, model)
+
+
 def _run_training(file, filters, target, task, excluded, operation, *args):
     from backend.app.ml.training import training_slot
 

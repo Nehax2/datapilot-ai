@@ -2,14 +2,14 @@
 import numpy as np
 from sklearn.metrics import accuracy_score, mean_absolute_error
 
-from .training import candidates, validation_split
+from .training import available_models, validation_split
 
 REPEATS = 5
 
 
 def explain(frame, target, task, selection):
     classify = task == "classification"
-    options = dict(candidates(classify))
+    options = available_models(classify)
     if selection not in options or selection == next(iter(options)):
         raise ValueError("Select a trained model. The baseline ignores all predictors.")
     _, split = validation_split(frame, target, task)
