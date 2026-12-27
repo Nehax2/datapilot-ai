@@ -26,6 +26,11 @@ class Prepared:
 
 
 def prepare(frame, target, task):
+    frame, train_y, test_y = split_target(frame, target, task)
+    return prepare_fold(frame, train_y, test_y, task)
+
+
+def split_target(frame, target, task):
     if not 0 <= target < frame.shape[1]:
         raise ValueError("Choose an available target column.")
     frame = frame.copy()
@@ -49,17 +54,25 @@ def prepare(frame, target, task):
         y = y.astype(float)
     train_y, test_y = train_test_split(y, test_size=.2, random_state=42,
                                       stratify=y if classify else None)
-    if train_y.nunique() < 2:
-        raise ValueError("The training target is constant. Include more varied rows.")
     if classify and min(train_y.nunique(), test_y.nunique()) != y.nunique():
         raise ValueError("Some classes are missing from a split. Include more examples of rare classes.")
 
+    return frame, train_y, test_y
+
+
+def prepare_fold(frame, train_y, test_y, task):
+    """Learn column roles and transformations from the fitting portion of this fold."""
+    if train_y.nunique() < 2:
+        raise ValueError("The training target is constant. Include more varied rows.")
+    name = train_y.name
+    classify = task == "classification"
+    y = train_y.index.append(test_y.index)
     numeric, categories, skipped = [], [], []
-    features = pd.DataFrame(index=y.index)
+    features = pd.DataFrame(index=y)
     for key in frame:
         if key == name:
             continue
-        values = frame.loc[y.index, key]
+        values = frame.loc[y, key]
         train = values.loc[train_y.index]
         role = recommend_charts(train.to_frame())["columns"][0]["role"]
         if role not in ("numeric", "categorical"):

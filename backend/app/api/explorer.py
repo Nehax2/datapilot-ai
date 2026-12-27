@@ -93,6 +93,15 @@ def train_models(file: UploadFile = File(...), target: int = Form(...),
     return _run_training(file, filters, target, task, excluded, compare)
 
 
+@router.post("/ml/cross-validate", tags=["Machine learning"])
+def check_stability(response: Response, file: UploadFile = File(...), target: int = Form(...),
+                    task: str = Form(...), filters: str = Form("[]"), excluded: str = Form("[]")):
+    from backend.app.ml.stability import cross_validate
+
+    response.headers["Cache-Control"] = "no-store"
+    return _run_training(file, filters, target, task, excluded, cross_validate)
+
+
 @router.post("/ml/finalize", tags=["Machine learning"])
 def final_evaluation(response: Response, file: UploadFile = File(...), target: int = Form(...),
                      task: str = Form(...), model: str = Form(...), filters: str = Form("[]"), excluded: str = Form("[]")):

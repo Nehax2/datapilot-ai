@@ -490,6 +490,7 @@ function renderComparison(panel,data){
   node(panel,'p',message+' Results can vary across splits.','comparison');
   node(panel,'small',classification?'The baseline always predicts the most frequent training class.':
     'The baseline always predicts the median target value from the fitting rows.');
+  buildStability(panel,classification,format);
   buildEvaluation(panel,data,best,classification,format);
   buildFinalTest(panel,data,gain>0?best:rows[0],classification,format);
 }
@@ -527,6 +528,7 @@ document.getElementById('train').onclick=async function(){
 
 let redrawEvaluation=()=>{};
 function clearEvaluation(){
+  stabilityController?.abort();
   reportController?.abort();
   batchController?.abort();
   scenarioController?.abort();
@@ -1096,4 +1098,93 @@ function showQuality(panel,quality,task){
   node(rules,'p',task==='classification'?
     'We flag classes with fewer than 10 rows or a largest class at least four times the smallest. A possible leak maps 2–20 repeated values to single classes across all classes, with at least three rows per value and coverage of at least 90% and 30 rows.':
     'We flag possible leakage when an input and target have absolute Pearson correlation of at least 0.995 across at least 90% of training rows and at least 30 complete pairs.');
+}
+
+let stabilityController;
+function buildStability(panel,classification,format){
+  const root=node(panel,'div');
+  root.id='stability';
+  const metric=classification?'accuracy':'MAE';
+  const other=classification?'Macro F1':'RMSE';
+  node(root,'h2','Model stability');
+  node(root,'p','Compare the same models across five splits of the training rows. Each fold learns its own preprocessing. The final test stays separate.');
+  const run=node(root,'button','Run 5-fold cross-validation');
+  run.type='button';
+  const status=node(root,'p');
+  status.setAttribute('role','status');
+  const output=node(root,'div');
+  run.onclick=async()=>{
+    const controller=new AbortController();
+    stabilityController=controller;
+    const form=new FormData();
+    form.append('file',originalFile);
+    form.append('filters',JSON.stringify([...activeFilters]));
+    form.append('target',el('target').value);
+    form.append('excluded',JSON.stringify([...omittedInputs]));
+    form.append('task',el('task').value);
+    run.disabled=true;
+    status.textContent='Fitting the models and baseline five times…';
+    try{
+      const response=await fetch('/ml/cross-validate',{method:'POST',body:form,signal:controller.signal});
+      const result=await response.json();
+      if(controller.signal.aborted)return;
+      if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Unable to complete cross-validation.');
+      status.textContent=formatNumber(result.training_rows)+' training rows · '+(classification?'Stratified folds':'Shuffled folds')+
+        ' · '+formatNumber(result.reserved_rows)+' test rows set aside';
+      render(result);
+      run.hidden=true;
+    }catch(error){
+      if(controller.signal.aborted)return;
+      output.replaceChildren();
+      status.textContent=error.message;
+      run.disabled=false;
+    }
+  };
+
+  function table(parent,labels,caption){
+    const wrap=node(parent,'div',undefined,'scoreScroll');
+    const grid=node(wrap,'table');
+    grid.setAttribute('aria-label',caption);
+    const head=node(node(grid,'thead'),'tr');
+    for(const label of labels)node(head,'th',label).scope='col';
+    return node(grid,'tbody');
+  }
+  function render(result){
+    const rows=result.models;
+    const baseline=rows[0];
+    const best=rows.reduce((a,b)=>(classification?b.mean[0]>a.mean[0]:b.mean[0]<a.mean[0])?b:a);
+    const winners=rows.filter(m=>m.mean[0]===best.mean[0]);
+    const body=table(output,['Model','Mean '+metric,'Mean '+other,'SD of '+metric,'Wins vs baseline'],'Cross-validation averages');
+    for(const m of rows){
+      const row=node(body,'tr');
+      if(winners.includes(m))row.className='lead';
+      node(row,'th',m.name).scope='row';
+      for(const value of m.mean)node(row,'td',format(value));
+      node(row,'td',classification?(100*m.spread).toFixed(2)+' pp':format(m.spread));
+      node(row,'td',m===baseline?'—':m.wins+' / 5');
+    }
+    const lead=winners.length>1?'Several predictors tied for the best mean '+metric+'.':
+      best===baseline?'The baseline had the best mean '+metric+'.':
+      best.name+' had the best mean '+metric+' and beat the baseline in '+best.wins+' of 5 folds.';
+    node(output,'p',lead+' The final model suggestion still uses the original validation split.','comparison');
+    node(output,'small','Each fold counts equally. Wins count folds with '+(classification?'higher accuracy':'lower MAE')+
+      ' than the baseline. A smaller standard deviation (SD) means less variation across folds.'+
+      (classification?' Accuracy SD is in percentage points (pp).':'')+' Low variation alone does not guarantee useful predictions.');
+    const details=node(output,'details');
+    node(details,'summary','Compare individual folds');
+    const label=node(details,'label','Model ');
+    const select=node(label,'select');
+    rows.forEach((m,index)=>select.add(new Option(m.name,index)));
+    select.value=String(rows.indexOf(best));
+    const folds=table(details,['Fold','Rows',metric,other,'Baseline '+metric],'Scores by fold');
+    select.onchange=()=>{
+      folds.replaceChildren();
+      rows[select.value].folds.forEach(([a,b],i)=>{
+        const row=node(folds,'tr');
+        node(row,'th',String(i+1)).scope='row';
+        for(const value of [result.sizes[i],format(a),format(b),format(baseline.folds[i][0])])node(row,'td',value);
+      });
+    };
+    select.onchange();
+  }
 }

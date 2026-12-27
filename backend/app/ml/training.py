@@ -33,9 +33,13 @@ def candidates(classify):
     yield "Gradient boosting", boost(n_estimators=50, max_depth=2, random_state=42)
 
 
-def _outer_split(frame, target, task):
+def check_size(frame):
     if len(frame) > 25000 or frame.size > 500000:
         raise ValueError("For local training, filter to at most 25,000 rows and 500,000 cells.")
+
+
+def _outer_split(frame, target, task):
+    check_size(frame)
     return prepare(frame, target, task)
 
 
@@ -60,6 +64,12 @@ def _score(name, model, split, classify):
     model.fit(split.train, split.y_train)
     predicted = model.predict(split.test)
     actual = split.y_test
+    metrics = score_metrics(actual, predicted, classify)
+    detail = diagnostics(classify, split.y_train, model.predict(split.train), actual, predicted)
+    return {"name": name, "metrics": metrics, "detail": detail}
+
+
+def score_metrics(actual, predicted, classify):
     if classify:
         metrics = [accuracy_score(actual, predicted),
                    f1_score(actual, predicted, average="macro", zero_division=0)]
@@ -68,8 +78,7 @@ def _score(name, model, split, classify):
                    root_mean_squared_error(actual, predicted)]
     if not all(math.isfinite(v) for v in metrics):
         raise ValueError("Rescale extreme numeric values before training.")
-    detail = diagnostics(classify, split.y_train, model.predict(split.train), actual, predicted)
-    return {"name": name, "metrics": list(map(float, metrics)), "detail": detail}
+    return list(map(float, metrics))
 
 
 def finalize(frame, target, task, selection):
