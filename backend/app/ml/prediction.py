@@ -90,20 +90,31 @@ def outside_target(value, bounds):
     return bool(value < low - tolerance or value > high + tolerance)
 
 
-def predict(key, inputs):
+def predict(key, inputs, *, explain=False):
     fields, transformer, model, bounds = get_predictor(key)
     row, warnings = validate_row(fields, inputs)
     with np.errstate(over="raise", invalid="raise"):
-        x = transformer.transform(pd.DataFrame([row]))
-        value = model.predict(x)[0]
-        if hasattr(model, "classes_"):
-            probabilities = model.predict_proba(x)[0]
-            if not np.isfinite(probabilities).all():
-                raise ValueError("Check the input ranges.")
-            return {"value": str(value), "outside": warnings,
-                    "probabilities": [{"label": str(c), "probability": float(p)}
-                                      for c, p in zip(model.classes_, probabilities)]}
-        if not isfinite(value):
+        result = _predict_row(transformer, model, bounds, row, warnings)
+        if explain:
+            from .contributions import explain_row
+            try:
+                result["explanation"] = explain_row(fields, transformer, model, row, result)
+            except (ArithmeticError, ValueError):
+                result["explanation"] = None
+        return result
+
+
+def _predict_row(transformer, model, bounds, row, warnings):
+    x = transformer.transform(pd.DataFrame([row]))
+    value = model.predict(x)[0]
+    if hasattr(model, "classes_"):
+        probabilities = model.predict_proba(x)[0]
+        if not np.isfinite(probabilities).all():
             raise ValueError("Check the input ranges.")
-        return {"value": float(value), "outside": warnings,
-                "outside_target": outside_target(value, bounds)}
+        return {"value": str(value), "outside": warnings,
+                "probabilities": [{"label": str(c), "probability": float(p)}
+                                  for c, p in zip(model.classes_, probabilities)]}
+    if not isfinite(value):
+        raise ValueError("Check the input ranges.")
+    return {"value": float(value), "outside": warnings,
+            "outside_target": outside_target(value, bounds)}

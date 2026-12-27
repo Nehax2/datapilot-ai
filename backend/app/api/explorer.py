@@ -148,7 +148,8 @@ def _run_training(file, filters, target, task, excluded, operation, *args):
 
 
 @router.post("/ml/predict", tags=["Machine learning"])
-def predict_row(response: Response, key: str = Form(...), inputs: str = Form(...)):
+def predict_row(response: Response, key: str = Form(...), inputs: str = Form(...),
+                explain: bool = Form(False)):
     import json
     from backend.app.ml.prediction import predict
 
@@ -156,7 +157,7 @@ def predict_row(response: Response, key: str = Form(...), inputs: str = Form(...
     if len(inputs) > 100000 or len(key) > 100:
         raise HTTPException(400, "Prediction request too large.")
     try:
-        return predict(key, json.loads(inputs))
+        return predict(key, json.loads(inputs), explain=explain)
     except LookupError as exc:
         raise HTTPException(410, "This model is no longer available. Its session has ended.") from exc
     except ValueError as exc:

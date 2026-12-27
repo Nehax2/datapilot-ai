@@ -832,6 +832,65 @@ function importancePanel(root,data){
 }
 
 let scenarioController;
+function showContributions(card,info,format,percent){
+  const root=node(card,'div',undefined,'localWhy');
+  node(root,'h3','Why this prediction?');
+  if(!info){
+    node(root,'p','The model returned a prediction, but the individual changes could not be calculated reliably.');
+    return;
+  }
+  const probability=info.label!==null;
+  const score=probability?percent:format;
+  const signed=value=>{
+    const n=probability?100*value:value;
+    if(!n)return probability?'0 pp':'0';
+    const abs=Math.abs(n);
+    const digits=abs<0.001?'<0.001':abs.toLocaleString('en-US',{maximumFractionDigits:3});
+    return (n>0?'+':'−')+digits+(probability?' pp':'');
+  };
+  node(root,'p',probability?'Each bar shows a change in the probability of “'+info.label+'” in percentage points (pp).':
+    'Each bar shows how much an input added to or subtracted from the prediction.');
+  const cards=node(root,'div',undefined,'prepCounts');
+  for(const [label,value] of [['At training defaults',score(info.base)],['Net change',signed(info.actual-info.base)],
+      ['With your inputs',score(info.actual)]]){
+    const box=node(cards,'div');
+    node(box,'small',label);
+    node(box,'b',value);
+  }
+  if(!info.items.length){
+    node(root,'p','All inputs match the training defaults. Change an input above and predict again to see its contribution.');
+    return;
+  }
+  node(root,'small','Compared with training medians and most frequent categories. Unchanged inputs contribute zero.');
+  const max=Math.max(...info.items.map(item=>Math.abs(item.effect)))||1;
+  const main=node(root,'div');
+  let more;
+  info.items.forEach((item,i)=>{
+    if(i===6){
+      more=node(root,'details');
+      node(more,'summary','Show remaining inputs ('+(info.items.length-6)+')');
+    }
+    const line=node(more||main,'div',undefined,'effectRow');
+    const label=node(line,'div',displayName(item.name));
+    node(label,'small',format(item.reference)+' → '+format(item.input));
+    const track=node(line,'div',undefined,'effectTrack');
+    track.setAttribute('aria-hidden','true');
+    const bar=node(track,'div');
+    const width=Math.abs(item.effect)/max*50;
+    bar.style.width=width+'%';
+    bar.style.left=(item.effect<0?50-width:50)+'%';
+    const direction=item.effect<0?'var(--orange)':item.effect>0?'var(--green)':'var(--soft)';
+    bar.style.background=direction;
+    node(line,'b',signed(item.effect)).style.color=direction;
+  });
+  const how=node(root,'details');
+  node(how,'summary','How these contributions work');
+  node(how,'p','Starting from the training defaults, DataPilot changes inputs to your values one at a time and averages each step’s effect over '+
+    (info.orders?info.orders+' sampled orders. These contributions are estimates.':'all possible orders using the Shapley formula.')+
+    ' Contributions add up to the net change before rounding. Different defaults can give different explanations.');
+  node(how,'p','Some input combinations may be unrealistic, especially for related features. These values explain the model’s behavior and do not establish cause and effect.');
+}
+
 function buildScenarios(panel,result,same,better){
   const config=result.predictor;
   const root=node(panel,'div');
@@ -894,6 +953,7 @@ function buildScenarios(panel,result,same,better){
     const body=new FormData();
     body.append('key',config.key);
     body.append('inputs',JSON.stringify(values));
+    body.append('explain','true');
     run.disabled=true;
     output.textContent='Predicting…';
     try{
@@ -934,6 +994,7 @@ function buildScenarios(panel,result,same,better){
           for(const f of changes)node(detail,'p',displayName(f.name)+' · '+previous.values[f.name]+' → '+values[f.name]);
         }
       }
+      showContributions(card,data.explanation,format,percent);
       previous={value:data.value,values};
     }catch(error){
       if(!controller.signal.aborted)output.textContent=error.message;
