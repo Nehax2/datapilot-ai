@@ -110,19 +110,25 @@ button:disabled{opacity:.55;cursor:default}
 #results .lead{color:var(--green);font-weight:650}
 #results .comparison{border-left:3px solid var(--orange);padding-left:13px;color:var(--ink)}
 @media(max-width:600px){#results table{font-size:12px}#results th,#results td{padding:9px 3px}}
+#recommendation{border-left:4px solid var(--green)!important}
+#recommendation h2{color:var(--green);margin:5px 0 16px}
+#recommendation .prepCounts div{background:var(--card)}
+#recommendation button{margin:18px 0 8px}
+#recommendation small{display:block;color:var(--soft)}
+#recommendation .caution{color:var(--gold)}
 #tuning fieldset{display:flex;flex-wrap:wrap;gap:14px;align-items:end;border:0;padding:0;margin:16px 0;min-width:0}
 #tuning label{display:grid;gap:6px;color:var(--soft);max-width:100%}
 #tuning .caution{color:var(--gold)}
 #tuning h3{margin:22px 0 6px}
 #tuning small{display:block}
-:is(#stability,#tuning){background:var(--bg);border:1px solid var(--edge);border-radius:16px;margin:24px 0;padding:clamp(12px,2vw,22px)}
-:is(#stability,#tuning) button{background:var(--orange);color:var(--bg);font-weight:650}
-:is(#stability,#tuning) .scoreScroll{overflow-x:auto}
-:is(#stability,#tuning) table{min-width:500px}
-:is(#stability,#tuning) details{margin-top:14px}
-:is(#stability,#tuning) summary{cursor:pointer;font-weight:650;color:var(--green)}
-:is(#stability,#tuning) select{margin:12px 0;background:var(--bg);color:var(--ink);font:inherit;padding:7px;border-radius:8px;max-width:100%}
-:is(#stability,#tuning) p:empty{display:none}
+:is(#stability,#tuning,#recommendation){background:var(--bg);border:1px solid var(--edge);border-radius:16px;margin:24px 0;padding:clamp(12px,2vw,22px)}
+:is(#stability,#tuning,#recommendation) button{background:var(--orange);color:var(--bg);font-weight:650}
+:is(#stability,#tuning,#recommendation) .scoreScroll{overflow-x:auto}
+:is(#stability,#tuning,#recommendation) table{min-width:500px}
+:is(#stability,#tuning,#recommendation) details{margin-top:14px}
+:is(#stability,#tuning,#recommendation) summary{cursor:pointer;font-weight:650;color:var(--green)}
+:is(#stability,#tuning,#recommendation) select{margin:12px 0;background:var(--bg);color:var(--ink);font:inherit;padding:7px;border-radius:8px;max-width:100%}
+:is(#stability,#tuning,#recommendation) p:empty{display:none}
 #evaluation{margin-top:22px;border-top:1px solid var(--edge);padding-top:20px}
 :is(#evaluation,#finalTest) select{background:var(--bg);color:var(--ink);font:inherit;border:1px solid var(--edge);border-radius:10px;padding:8px;max-width:100%}
 :is(#evaluation,#finalTest) .controls{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:18px 0}

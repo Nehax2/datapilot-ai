@@ -490,7 +490,6 @@ function renderComparison(panel,data){
   node(panel,'p',message+' Results can vary across splits.','comparison');
   node(panel,'small',classification?'The baseline always predicts the most frequent training class.':
     'The baseline always predicts the median target value from the fitting rows.');
-  buildStability(panel,classification,format);
   buildTuning(panel,data,best,gain>0?best:rows[0],classification,format);
 }
 
@@ -648,8 +647,8 @@ function buildFinalTest(panel,data,suggestion,classification,format){
   if(saved){show(saved);return;}
   node(root,'p','Choose once using validation results. DataPilot will refit preprocessing and the selected model on all '+
     formatNumber(data.fit_rows+data.validation_rows)+' training rows, then score '+formatNumber(data.reserved_rows)+' reserved rows.');
-  node(root,'p','Suggested by validation '+(classification?'accuracy':'MAE')+' · '+suggestion.name+
-    '. The baseline is selected by default if no model improves on it.');
+  node(root,'p','Original single-split suggestion by validation '+(classification?'accuracy':'MAE')+' · '+suggestion.name+
+    '. Run cross-validation for a five-fold recommendation. You can choose any available model.');
   const controls=node(root,'div',undefined,'controls');
   const chooser=node(node(controls,'label','Final model'),'select');
   chooser.id='finalModel';
@@ -679,6 +678,11 @@ function buildFinalTest(panel,data,suggestion,classification,format){
       if(controller.signal.aborted)return;
       if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Check the model and data.');
       result.search=data.search;
+      const action=el('recommendation').querySelector('button');
+      if(action){
+        action.nextElementSibling.textContent='The final test has been used. The choice is locked.';
+        action.remove();
+      }
       el('tuning').querySelector('[role=status]').textContent='Tuning is locked because the final test has been used.';
       result.excludedInputs=[...omittedInputs];
       history.set(key,result);
@@ -1104,13 +1108,13 @@ function showQuality(panel,quality,task){
 }
 
 let stabilityController;
-function buildStability(panel,classification,format){
+function buildStability(panel,classification,format,onScores){
   const root=node(panel,'div');
   root.id='stability';
   const metric=classification?'accuracy':'MAE';
   const other=classification?'Macro F1':'RMSE';
   node(root,'h2','Model stability');
-  node(root,'p','Compare the same models across five splits of the training rows. Each fold learns its own preprocessing. The final test stays separate.');
+  node(root,'p','Compare the original models across five folds to get a recommendation. Each fold learns its own preprocessing. The final test stays separate.');
   const run=node(root,'button','Run 5-fold cross-validation');
   run.type='button';
   const status=node(root,'p');
@@ -1135,6 +1139,7 @@ function buildStability(panel,classification,format){
       status.textContent=formatNumber(result.training_rows)+' training rows · '+(classification?'Stratified folds':'Shuffled folds')+
         ' · '+formatNumber(result.reserved_rows)+' test rows set aside';
       render(result);
+      onScores(result);
       run.hidden=true;
     }catch(error){
       if(controller.signal.aborted)return;
@@ -1169,7 +1174,7 @@ function buildStability(panel,classification,format){
     const lead=winners.length>1?'Several predictors tied for the best mean '+metric+'.':
       best===baseline?'The baseline had the best mean '+metric+'.':
       best.name+' had the best mean '+metric+' and beat the baseline in '+best.wins+' of 5 folds.';
-    node(output,'p',lead+' The final model suggestion still uses the original validation split.','comparison');
+    node(output,'p',lead+' See the recommendation below for the comparison across folds.','comparison');
     node(output,'small','Each fold counts equally. Wins count folds with '+(classification?'higher accuracy':'lower MAE')+
       ' than the baseline. A smaller standard deviation (SD) means less variation across folds.'+
       (classification?' Accuracy SD is in percentage points (pp).':'')+' Low variation alone does not guarantee useful predictions.');
@@ -1194,6 +1199,11 @@ function buildStability(panel,classification,format){
 
 let tuningController;
 function buildTuning(panel,data,best,suggestion,classification,format){
+  let cv,current;
+  buildStability(panel,classification,format,result=>{
+    cv=result;
+    showRecommendation(advice,cv,current,classification,format);
+  });
   const root=node(panel,'div');
   root.id='tuning';
   node(root,'h2','Hyperparameter tuning');
@@ -1217,6 +1227,8 @@ function buildTuning(panel,data,best,suggestion,classification,format){
   const saved=savedTest();
   select.value=saved?.search?.family||best.name;
   select.onchange();
+  const advice=node(panel,'div');
+  advice.id='recommendation';
   const lower=node(panel,'div');
   function refresh(search){
     importanceController?.abort();
@@ -1224,7 +1236,8 @@ function buildTuning(panel,data,best,suggestion,classification,format){
     if(plot)Plotly.purge(plot);
     lower.replaceChildren();
     const extra=search?.validation;
-    const current={...data,search,models:extra?[...data.models,extra]:data.models};
+    current={...data,search,models:extra?[...data.models,extra]:data.models};
+    showRecommendation(advice,cv,current,classification,format);
     buildEvaluation(lower,current,extra||best,classification,format);
     buildFinalTest(lower,current,suggestion,classification,format);
   }
@@ -1254,7 +1267,7 @@ function buildTuning(panel,data,best,suggestion,classification,format){
       'The original settings matched or beat all alternatives on mean '+metric+'.','comparison');
     if(classification?winner.mean[0]<=baseline.mean[0]:winner.mean[0]>=baseline.mean[0])
       node(output,'p','Even the best configuration did not beat the baseline on mean '+metric+'.','caution');
-    node(output,'small','The search used the validation rows, so these scores may be optimistic. The final suggestion still uses the original models. Running another search replaces this result.');
+    node(output,'small','The search used the validation rows, so these scores may be optimistic. The original single-split suggestion stays unchanged. Running another search replaces this result.');
   }
   refresh(saved?.search);
   if(saved?.search)show(saved.search);
@@ -1289,5 +1302,100 @@ function buildTuning(panel,data,best,suggestion,classification,format){
     }finally{
       if(!controller.signal.aborted)fields.disabled=finalButton.disabled=false;
     }
+  };
+}
+
+// Pure selection rule. Only training-fold scores and validation diagnostics enter here.
+function recommendModel(cv,models,search){
+  const classify=cv.task==='classification';
+  const rows=cv.models.slice();
+  const tuned=search?.validation && search.models.find(m=>m.name===search.validation.name);
+  if(tuned)rows.push(tuned);
+  const baseline=rows[0];
+  const margin=classify?0.01:baseline.mean[0]*0.01;
+  const options=rows.slice(1).map(m=>{
+    const family=m===tuned?search.family:m.name;
+    const complexity=/^(Linear|Logistic) regression$/.test(family)?1:family==='Decision tree'?2:3;
+    return {...m,complexity,gap:models.find(x=>x.name===m.name).detail.large_gap,
+      gain:(m.mean[0]-baseline.mean[0])*(classify?1:-1)};
+  });
+  const eligible=options.filter(m=>m.gain>0 && m.wins>=3);
+  const top=Math.max(...eligible.map(m=>m.gain));
+  const close=eligible.filter(m=>top-m.gain<=margin);
+  close.sort((a,b)=>Number(a.gap)-Number(b.gap)||b.wins-a.wins||
+    a.complexity-b.complexity||a.spread-b.spread||b.gain-a.gain);
+  return {pick:close[0]||baseline,baseline,options,close,tuned};
+}
+
+function showRecommendation(root,cv,data,classification,format){
+  root.replaceChildren();
+  root.hidden=!cv;
+  if(!cv)return;
+  const {pick,baseline,options,close,tuned}=recommendModel(cv,data.models,data.search);
+  const metric=classification?'accuracy':'MAE';
+  const delta=v=>classification?(100*v).toFixed(2)+' pp':format(v);
+  const base=pick===baseline;
+  node(root,'small','MODEL RECOMMENDATION · 5 FOLDS');
+  node(root,'h2',pick.name);
+  const cards=node(root,'div',undefined,'prepCounts');
+  for(const [title,value] of [['Mean '+metric,format(pick.mean[0])],['Baseline '+metric,format(baseline.mean[0])],
+      ['Fold standard deviation',delta(pick.spread)],['Wins vs baseline',base?'—':pick.wins+' / 5']]){
+    const card=node(cards,'div');
+    node(card,'small',title);
+    node(card,'b',value);
+  }
+  if(base){
+    node(root,'p',options.some(m=>m.gain>0)?
+      'Some models improved the average, but none of those beat the baseline in at least three folds.':
+      'No candidate improved on the baseline’s mean '+metric+'.');
+    node(root,'p',classification?'The majority baseline always predicts one class. Check minority-class recall before relying on it.':
+      'The median baseline gives every row the same prediction. Check whether the available inputs capture what drives the target.');
+  }else{
+    node(root,'p','Compared with the baseline, mean '+metric+' was '+delta(pick.gain)+
+      (classification?' higher.':' lower.')+' This model won in '+pick.wins+' of 5 folds.');
+    if(close.length>1){
+      const other=close[1];
+      const reason=pick.gap!==other.gap?'it avoided a possible overfitting warning':
+        pick.wins!==other.wins?'it beat the baseline more often':
+        pick.complexity!==other.complexity?'it belongs to a simpler model family':
+        pick.spread!==other.spread?'its fold scores varied less':
+        pick.gain!==other.gain?'it had the better mean score':'it appeared first in the comparison';
+      node(root,'p',other.name+' was close. '+pick.name+' ranked ahead because '+reason+'.');
+    }
+    if(pick.gap)node(root,'p','Possible overfitting. This model performed substantially worse on the original validation split than on its fitting rows.','caution');
+    if(pick.spread>=pick.gain)node(root,'p','Fold scores varied by at least as much as the average improvement. The advantage may change on new data.','caution');
+    if(classification && pick.mean[1]<baseline.mean[1])
+      node(root,'p','Macro F1 fell below the baseline. Check results for each class.','caution');
+  }
+  if(tuned)node(root,'p',tuned.name+' was included. Tuning reused these folds, so its score may be optimistic.');
+  const details=node(root,'details');
+  node(details,'summary','How DataPilot chose');
+  node(details,'p','A candidate must improve mean '+metric+' and beat the baseline in at least three folds. Within '+
+    (classification?'one percentage point':'1% of baseline MAE')+' of the best qualifying score, we prefer no validation gap warning, then more wins, a simpler family (linear, tree, ensemble), lower standard deviation and finally better mean performance. These are practical rules for comparison.');
+  node(details,'p','The gap warning uses the original validation split. '+(classification?
+    'It flags an accuracy drop of at least 10 percentage points (pp) from fitting.':'It flags an MAE increase above 25% from fitting.'));
+  const grid=node(node(details,'div',undefined,'scoreScroll'),'table');
+  const head=node(node(grid,'thead'),'tr');
+  for(const title of ['Candidate','Mean '+metric,'Wins','Possible overfit','Family'])node(head,'th',title).scope='col';
+  const body=node(grid,'tbody');
+  for(const item of options){
+    const row=node(body,'tr');
+    node(row,'th',item.name).scope='row';
+    for(const text of [format(item.mean[0]),item.wins+'/5',item.gap?'Yes':'No',['','Linear','Tree','Ensemble'][item.complexity]])
+      node(row,'td',text);
+  }
+  if(savedTest()){
+    node(root,'small','The final test has already been used. The choice is locked.');
+    return;
+  }
+  const apply=node(root,'button','Select for final test');
+  apply.type='button';
+  node(root,'small','This sets the dropdown only. You can still change the model before evaluation.');
+  apply.onclick=()=>{
+    const chooser=el('finalModel');
+    if(!chooser||chooser.disabled)return;
+    chooser.value=pick.name;
+    chooser.focus();
+    chooser.scrollIntoView({block:'center'});
   };
 }
