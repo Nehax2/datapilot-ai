@@ -361,6 +361,7 @@ document.getElementById('prepare').onclick=async function(){
     if(result.unseen)line('Unseen test categories',result.unseen+' entries encoded as all zeros for their column.');
     if(result.skipped.length)line('Skipped predictors',result.skipped.map(s=>s.column+' ('+s.reason+')').join(', '));
     node(panel,'p','Only training rows determine the transformations. Review predictors for information that would be unavailable at prediction time. This preview is temporary.');
+    showQuality(panel,result.quality,result.task);
   }catch(error){
     if(!controller.signal.aborted)panel.textContent=error.message;
   }finally{
@@ -990,4 +991,33 @@ function buildReportDownload(root,data,final,prep){
       if(!controller.signal.aborted)button.disabled=false;
     }
   };
+}
+
+function showQuality(panel,quality,task){
+  const root=node(panel,'div',undefined,'quality');
+  const issues=quality.issues;
+  const review=issues.filter(item=>item.level!=='Excluded').length;
+  node(root,'h2','Data quality checks');
+  node(root,'small',formatNumber(quality.rows)+' training rows · Before filling missing values · Reserved test rows excluded');
+  const status=node(root,'p',review?review+' '+(review===1?'finding needs':'findings need')+' review before training.':
+    (issues.length?'Only previously excluded columns were flagged.':'No issues flagged by these checks.'),review?'pending':'clear');
+  status.setAttribute('role','status');
+  for(const item of issues){
+    const box=node(root,'details');
+    box.open=item.level==='Priority';
+    const summary=node(box,'summary');
+    node(summary,'b',item.title);
+    node(summary,'span',item.level,item.level==='Excluded'?'clear':'pending');
+    node(summary,'small',item.evidence);
+    node(box,'p',item.impact);
+    node(box,'b','What to check');
+    node(box,'p',item.action);
+  }
+  const rules=node(root,'details',undefined,'rules');
+  node(rules,'summary','How these checks work');
+  node(rules,'p','These are screening rules. They cannot establish leakage or guarantee model quality. The checks do not change the data or block training.');
+  node(rules,'p','We flag fewer than 100 training rows, at least 30% missing values in an input, exact duplicate rows, likely ID names and excluded target copies. Numeric predictor pairs need at least 30 complete rows and absolute Pearson correlation of 0.95 or more.');
+  node(rules,'p',task==='classification'?
+    'We flag classes with fewer than 10 rows or a largest class at least four times the smallest. A possible leak maps 2–20 repeated values to single classes across all classes, with at least three rows per value and coverage of at least 90% and 30 rows.':
+    'We flag possible leakage when an input and target have absolute Pearson correlation of at least 0.995 across at least 90% of training rows and at least 30 complete pairs.');
 }

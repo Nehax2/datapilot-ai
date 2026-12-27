@@ -68,12 +68,14 @@ def download_report(file: UploadFile = File(...), filters: str = Form("[]"),
 def preview_preprocessing(file: UploadFile = File(...), target: int = Form(...),
                           task: str = Form(...), filters: str = Form("[]")):
     from backend.app.ml.preprocessing import prepare
+    from backend.app.ml.quality import diagnose
 
     name, content = read_upload(file)
     frame = parse_upload(name, content)
     try:
         subset = filter_rows(frame, filters)
-        return prepare(subset, target, task).summary
+        split = prepare(subset, target, task)
+        return {**split.summary, "quality": diagnose(subset, split)}
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except (FloatingPointError, OverflowError, TypeError) as exc:
