@@ -314,7 +314,71 @@ function setupTargets(data,filtering){
 
 let previewController, reportPrep, reportController;
 const reportImportance=new WeakMap();
+let omittedInputs=new Set();
+function testKey(task){
+  const filters=JSON.stringify([...activeFilters].sort((a,b)=>a[0]-b[0]));
+  return JSON.stringify([el('target').value,task,filters]);
+}
+function savedTest(){
+  return finalTests.get(originalFile)?.get(testKey(el('task').value));
+}
+function showPicker(result){
+  const root=el('featurePicker');
+  root.replaceChildren();
+  root.hidden=false;
+  const group=node(root,'fieldset');
+  node(group,'legend','Choose predictors');
+  node(group,'small','Keep only inputs available when making a prediction. Changing the target, task or filters resets your choices.');
+  const grid=node(group,'div',undefined,'taskFields');
+  const all=node(group,'button','Select all');
+  all.type='button';
+  const status=node(group,'span');
+  status.setAttribute('role','status');
+  const eligible=new Set([...result.numeric,...result.categorical,...result.manual_exclusions]);
+  const boxes=[];
+  source.targets.forEach(({name},index)=>{
+    if(!eligible.has(name))return;
+    const label=node(grid,'label');
+    const box=node(label,'input');
+    box.type='checkbox';
+    box.checked=!omittedInputs.has(index);
+    node(label,'span',name);
+    boxes.push(box);
+    box.onchange=()=>{
+      if(box.checked)omittedInputs.delete(index);
+      else omittedInputs.add(index);
+      update(true);
+    };
+  });
+  all.onclick=()=>{
+    omittedInputs.clear();
+    boxes.forEach(box=>box.checked=true);
+    update(true);
+  };
+  function update(changed){
+    const n=boxes.length-omittedInputs.size;
+    all.disabled=!omittedInputs.size;
+    status.textContent=n+' of '+boxes.length+' selected';
+    if(!changed)return;
+    previewController?.abort();
+    resetTraining();
+    el('prepared').replaceChildren();
+    el('prepare').disabled=!n;
+    el('prepare').textContent='Update preview';
+    status.textContent+=n?' · Update the preview before training.':' · Keep at least one predictor.';
+  }
+  update(false);
+  if(savedTest())lockPicker();
+}
+function lockPicker(){
+  const root=el('featurePicker');
+  root.querySelector('fieldset').disabled=true;
+  root.querySelector('[role=status]').textContent='Predictors locked because the final test has been used for this selection.';
+}
 function resetPreview(){
+  omittedInputs=new Set(savedTest()?.excludedInputs||[]);
+  el('featurePicker').hidden=true;
+  el('featurePicker').replaceChildren();
   resetTraining();
   previewController?.abort();
   el('prepared').replaceChildren();
@@ -329,6 +393,7 @@ document.getElementById('prepare').onclick=async function(){
   form.append('file',originalFile);
   form.append('filters',JSON.stringify([...activeFilters]));
   form.append('target',el('target').value);
+  form.append('excluded',JSON.stringify([...omittedInputs]));
   form.append('task',el('task').value);
   this.disabled=true;
   this.textContent='Preparing…';
@@ -338,6 +403,7 @@ document.getElementById('prepare').onclick=async function(){
     const result=await response.json();
     if(controller.signal.aborted)return;
     if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Check the target and filters.');
+    showPicker(result);
     reportPrep=result;
     el('training').hidden=false;
     node(panel,'h2','Preprocessing preview · '+displayName(result.target));
@@ -359,6 +425,7 @@ document.getElementById('prepare').onclick=async function(){
     line('Missing predictor cells filled',formatNumber(result.training_imputed)+' in training, '+
       formatNumber(result.test_imputed)+' in testing');
     if(result.unseen)line('Unseen test categories',result.unseen+' entries encoded as all zeros for their column.');
+    if(result.manual_exclusions.length)line('Excluded by you',result.manual_exclusions.join(', '));
     if(result.skipped.length)line('Skipped predictors',result.skipped.map(s=>s.column+' ('+s.reason+')').join(', '));
     node(panel,'p','Only training rows determine the transformations. Review predictors for information that would be unavailable at prediction time. This preview is temporary.');
     showQuality(panel,result.quality,result.task);
@@ -434,6 +501,7 @@ document.getElementById('train').onclick=async function(){
   form.append('file',originalFile);
   form.append('filters',JSON.stringify([...activeFilters]));
   form.append('target',el('target').value);
+  form.append('excluded',JSON.stringify([...omittedInputs]));
   form.append('task',el('task').value);
   this.disabled=true;
   el('prepare').disabled=true;
@@ -568,7 +636,7 @@ let finalController;
 function buildFinalTest(panel,data,suggestion,classification,format){
   const file=originalFile, target=el('target').value;
   const filters=JSON.stringify([...activeFilters].sort((a,b)=>a[0]-b[0]));
-  const key=JSON.stringify([target,data.task,filters]);
+  const key=testKey(data.task);
   if(!finalTests.has(file))finalTests.set(file,new Map());
   const history=finalTests.get(file);
   const root=node(panel,'section');
@@ -591,12 +659,15 @@ function buildFinalTest(panel,data,suggestion,classification,format){
   button.onclick=async()=>{
     const controller=new AbortController();
     finalController=controller;
+    const group=el('featurePicker').querySelector('fieldset');
+    group.disabled=el('prepare').disabled=el('train').disabled=true;
     button.disabled=chooser.disabled=true;
     status.textContent='Refitting and evaluating…';
     const form=new FormData();
     form.append('file',file);
     form.append('filters',filters);
     form.append('target',target);
+    form.append('excluded',JSON.stringify([...omittedInputs]));
     form.append('task',data.task);
     form.append('model',chooser.value);
     try{
@@ -604,12 +675,16 @@ function buildFinalTest(panel,data,suggestion,classification,format){
       const result=await response.json();
       if(controller.signal.aborted)return;
       if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Check the model and data.');
+      result.excludedInputs=[...omittedInputs];
       history.set(key,result);
+      lockPicker();
       show(result);
     }catch(error){
       if(controller.signal.aborted)return;
       status.textContent=error.message;
-      button.disabled=chooser.disabled=false;
+      group.disabled=button.disabled=chooser.disabled=false;
+    }finally{
+      if(!controller.signal.aborted)el('prepare').disabled=el('train').disabled=false;
     }
   };
 
@@ -696,6 +771,7 @@ function importancePanel(root,data){
       form.append('file',originalFile);
       form.append('filters',JSON.stringify([...activeFilters]));
       form.append('target',el('target').value);
+      form.append('excluded',JSON.stringify([...omittedInputs]));
       form.append('task',data.task);
       form.append('model',selected.name);
       try{

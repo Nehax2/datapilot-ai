@@ -4,7 +4,7 @@ from itertools import combinations
 import numpy as np
 
 
-def diagnose(frame, split):
+def diagnose(frame, split, removed=()):
     info = split.summary
     y = split.y_train
     n = len(y)
@@ -67,7 +67,7 @@ def diagnose(frame, split):
              "A few rows can change the measured performance substantially.",
              "Collect more independent examples, especially for underrepresented groups.")
 
-    missing = raw.drop(columns=[info["target"]]).isna().mean().sort_values(ascending=False)
+    missing = raw.drop(columns=[info["target"], *removed]).isna().mean().sort_values(ascending=False)
     gaps = [f"{key} ({rate:.1%})" for key, rate in missing.items() if rate >= .3]
     if gaps:
         flag("missing", "Frequent missing inputs", examples(gaps),

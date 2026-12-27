@@ -84,7 +84,7 @@ class MLReport(Report):
         self.pair(383, "Holdout", ("Stratified by class" if cls else "Random split") + "   /   20% reserved for testing")
         self.pair(364, "Median fill and scaling", line(p["numeric"]))
         self.pair(345, "Mode fill and one-hot", line(p["categorical"]))
-        self.pair(326, "Skipped predictors", line([s["column"] for s in p["skipped"]]))
+        self.pair(326, "Skipped predictors", line(p.get("manual_exclusions", []) + [s["column"] for s in p["skipped"]]))
         self.pair(307, "Transformed features", f"{p['output_features']}   /   Filled cells in training {p['training_imputed']:,}, in test {p['test_imputed']:,}")
         self.heading_at(274, "Validation comparison")
         self.text(L, 254, f"{d['fit_rows']:,} fitting rows   /   {d['validation_rows']:,} validation rows   /   " +

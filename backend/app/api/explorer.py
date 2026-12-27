@@ -5,6 +5,7 @@ from fastapi.responses import HTMLResponse
 from plotly.offline import get_plotlyjs
 
 from backend.app.api.dataset_io import parse_upload, read_upload
+from backend.app.ml.selection import select_inputs
 from backend.app.ml.targets import target_profiles
 from backend.app.visualizations.explorer import explore
 
@@ -66,7 +67,7 @@ def download_report(file: UploadFile = File(...), filters: str = Form("[]"),
 
 @router.post("/ml/preprocess", tags=["Machine learning"])
 def preview_preprocessing(file: UploadFile = File(...), target: int = Form(...),
-                          task: str = Form(...), filters: str = Form("[]")):
+                          task: str = Form(...), filters: str = Form("[]"), excluded: str = Form("[]")):
     from backend.app.ml.preprocessing import prepare
     from backend.app.ml.quality import diagnose
 
@@ -74,8 +75,10 @@ def preview_preprocessing(file: UploadFile = File(...), target: int = Form(...),
     frame = parse_upload(name, content)
     try:
         subset = filter_rows(frame, filters)
-        split = prepare(subset, target, task)
-        return {**split.summary, "quality": diagnose(subset, split)}
+        inputs, position, removed = select_inputs(subset, target, excluded)
+        split = prepare(inputs, position, task)
+        return {**split.summary, "manual_exclusions": removed,
+                "quality": diagnose(subset, split, removed)}
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except (FloatingPointError, OverflowError, TypeError) as exc:
@@ -84,31 +87,31 @@ def preview_preprocessing(file: UploadFile = File(...), target: int = Form(...),
 
 @router.post("/ml/train", tags=["Machine learning"])
 def train_models(file: UploadFile = File(...), target: int = Form(...),
-                 task: str = Form(...), filters: str = Form("[]")):
+                 task: str = Form(...), filters: str = Form("[]"), excluded: str = Form("[]")):
     from backend.app.ml.training import compare
 
-    return _run_training(file, filters, target, task, compare)
+    return _run_training(file, filters, target, task, excluded, compare)
 
 
 @router.post("/ml/finalize", tags=["Machine learning"])
 def final_evaluation(response: Response, file: UploadFile = File(...), target: int = Form(...),
-                     task: str = Form(...), model: str = Form(...), filters: str = Form("[]")):
+                     task: str = Form(...), model: str = Form(...), filters: str = Form("[]"), excluded: str = Form("[]")):
     from backend.app.ml.training import finalize
 
     response.headers["Cache-Control"] = "no-store"
-    return _run_training(file, filters, target, task, finalize, model)
+    return _run_training(file, filters, target, task, excluded, finalize, model)
 
 
 @router.post("/ml/importance", tags=["Machine learning"])
 def explain_model(response: Response, file: UploadFile = File(...), target: int = Form(...),
-                  task: str = Form(...), model: str = Form(...), filters: str = Form("[]")):
+                  task: str = Form(...), model: str = Form(...), filters: str = Form("[]"), excluded: str = Form("[]")):
     from backend.app.ml.importance import explain
 
     response.headers["Cache-Control"] = "no-store"
-    return _run_training(file, filters, target, task, explain, model)
+    return _run_training(file, filters, target, task, excluded, explain, model)
 
 
-def _run_training(file, filters, target, task, operation, *args):
+def _run_training(file, filters, target, task, excluded, operation, *args):
     from backend.app.ml.training import training_slot
 
     if not training_slot.acquire(blocking=False):
@@ -116,7 +119,8 @@ def _run_training(file, filters, target, task, operation, *args):
     try:
         name, content = read_upload(file)
         frame = parse_upload(name, content)
-        return operation(filter_rows(frame, filters), target, task, *args)
+        inputs, position, _ = select_inputs(filter_rows(frame, filters), target, excluded)
+        return operation(inputs, position, task, *args)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except (ArithmeticError, TypeError) as exc:

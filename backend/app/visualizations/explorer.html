@@ -71,6 +71,16 @@ button:disabled{opacity:.55;cursor:default}
 #omitted summary{cursor:pointer}
 #prepActions{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin-top:20px}
 #prepare{background:var(--orange);color:var(--bg);font-weight:650}
+#featurePicker{border-top:1px solid var(--edge);margin-top:20px;padding-top:16px}
+#featurePicker fieldset{border:0;padding:0;margin:0;min-width:0}
+#featurePicker legend{font-size:20px;font-weight:700;padding:0}
+#featurePicker .taskFields{margin:14px 0}
+#featurePicker label{display:flex;align-items:center;gap:10px;background:var(--bg);padding:12px;border-radius:10px;cursor:pointer}
+#featurePicker input{flex:none;width:18px;height:18px;accent-color:var(--green);margin:0}
+#featurePicker label:has(input:checked){box-shadow:inset 0 0 0 1px var(--green)}
+#featurePicker small{color:var(--soft);margin:6px 0;display:block}
+#featurePicker button{padding:6px 14px;margin-right:12px}
+#featurePicker [role=status]{color:var(--green);font-weight:600}
 #prepared h2{margin:24px 0 12px}
 #prepared p{margin:8px 0}
 #prepared b{color:var(--ink)}
@@ -180,6 +190,7 @@ button:disabled{opacity:.55;cursor:default}
 </div>
 <div id="prediction" aria-live="polite"></div>
 <details id="omitted"><summary>Unavailable targets</summary><ul></ul></details>
+<div id="featurePicker" hidden></div>
 <div id="prepActions"><button id="prepare" disabled>Preview preprocessing</button>
 <small>Random 80/20 split · For independent rows only</small></div>
 <div id="prepared" role="status"></div>
