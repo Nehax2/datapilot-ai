@@ -220,6 +220,10 @@ button:disabled{opacity:.55;cursor:default}
 #answer th,#answer td{text-align:left;padding:10px;border-bottom:1px solid var(--edge);min-width:100px}
 #answer th{color:var(--soft)}
 #answer .askError{color:var(--gold)}
+#modelPrompts{background:var(--card);padding:14px 16px;border:1px solid var(--edge);border-radius:14px;overflow-wrap:anywhere}
+#modelPrompts b{display:block;color:var(--green);margin-bottom:4px}
+#modelPrompts div{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#modelPrompts button{font-size:14px;text-align:left}
 #askContext{border-top:1px solid var(--edge);padding-top:16px;margin-top:20px}
 #askContext small{color:var(--soft);font-size:14px}
 #askContext b{color:var(--green)}
@@ -262,6 +266,7 @@ button:disabled{opacity:.55;cursor:default}
 <input id="question" type="text" maxlength="240" required autocomplete="off" placeholder="Ask a question about your data">
 <button type="submit">Ask</button>
 </form>
+<section id="modelPrompts" aria-label="Model questions"></section>
 <details id="insightPanel">
 <summary>Key insights and recommendations</summary>
 <div id="insightActions"></div>
@@ -273,7 +278,7 @@ button:disabled{opacity:.55;cursor:default}
 <details><summary>Available columns and supported questions</summary>
 <p id="askColumns"></p>
 <p>Ask for an average, median, sum, minimum or maximum. Add “by” to compare groups or “where” to apply one condition. For example, use “above”, “below”, “at least”, “is” or “is missing”. Percentages use the column’s stored scale.</p>
-<small>DataPilot uses a local set of English question patterns. Follow-ups use the most recent successful question in this tab. A full question starts a new topic. Uploading a file or changing filters clears the context. Each question sends the upload to your DataPilot server. No external AI service is used.</small>
+<small>DataPilot uses a local set of English question patterns. Follow-ups use the most recent successful question in this tab. A full question starts a new topic. Uploading a file or changing filters clears the context. Model questions use completed results in this tab. Other questions send the upload to your DataPilot server. No external AI service is used.</small>
 </details>
 <div id="answer" role="status" aria-live="polite"></div>
 </article>

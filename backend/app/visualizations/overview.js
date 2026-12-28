@@ -533,6 +533,7 @@ document.getElementById('train').onclick=async function(){
 
 let redrawEvaluation=()=>{};
 function clearEvaluation(){
+  updateModelQuestions(undefined);
   tuningController?.abort();
   stabilityController?.abort();
   reportController?.abort();
@@ -717,6 +718,7 @@ function buildFinalTest(panel,data,suggestion,classification,format){
 
   function show(result){
     root.replaceChildren();
+    updateModelQuestions({...modelState,final:result});
     const {selected,baseline}=result;
     node(root,'h2','Final test · '+displayName(result.target)+' · '+selected.name);
     const cards=node(root,'div',undefined,'prepCounts');
@@ -775,6 +777,7 @@ function importancePanel(root,data){
   return function update(index){
     if(index===current)return;
     current=index;
+    updateModelQuestions({...modelState,index,importance:cache.get(index)});
     importanceController?.abort();
     panel.replaceChildren();
     const selected=data.models[index];
@@ -808,6 +811,7 @@ function importancePanel(root,data){
         if(controller.signal.aborted)return;
         if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Check your data and model.');
         cache.set(index,result);
+        updateModelQuestions({...modelState,index,importance:result});
         button.remove();
         status.remove();
         draw(result);
@@ -1356,6 +1360,7 @@ function buildTuning(panel,data,best,suggestion,classification,format){
   let cv,current;
   buildStability(panel,classification,format,result=>{
     cv=result;
+    updateModelQuestions({...modelState,cv});
     showRecommendation(advice,cv,current,classification,format);
   });
   const root=node(panel,'div');
@@ -1392,6 +1397,7 @@ function buildTuning(panel,data,best,suggestion,classification,format){
     const extra=search?.validation;
     current={...data,search,models:extra?[...data.models,extra]:data.models};
     showRecommendation(advice,cv,current,classification,format);
+    updateModelQuestions({data:current,cv,index:current.models.indexOf(extra||best)});
     buildEvaluation(lower,current,extra||best,classification,format);
     buildFinalTest(lower,current,suggestion,classification,format);
   }
@@ -1605,6 +1611,95 @@ function drawAnswerChart(parent,spec){
   redrawAnswerChart();
 }
 
+// Only answer from completed results for this comparison. Never initiate a fit or test.
+function modelAnswer(text,state,follow=false){
+  const q=text.toLowerCase().trim().replace(/[?.!]+$/,'').replace(/\s+/g,' ').replace(/^please /,'');
+  const prompts=[
+    ['pick',/^(?:which model (?:is best|performed best|should i (?:choose|use)|won)|best model|recommend a model|why this model|what model do you recommend)$/],
+    ['compare',/^(?:compare (?:the |my )?models|show (?:the )?validation (?:results|scores)|validation results)$/],
+    ['gap',/^(?:is (?:my |the )?model overfitting|which models? (?:are|is) overfitting|check (?:for )?overfitting|overfitting)$/],
+    ['importance',/^(?:which (?:features?|inputs?) (?:matter(?:s)? most|are most important|is most important)|(?:show )?feature importance)$/],
+    ['test',/^(?:(?:show |explain )?(?:my |the )?(?:final )?test (?:results|scores|accuracy|mae)|how did (?:my |the )?model perform on (?:the )?test (?:set|data)|did (?:my |the )?model beat the baseline on (?:the )?(?:final )?test)$/],
+    ['cv',/^(?:how stable (?:is my model|are the models)|(?:show )?(?:cross[ -]validation results|model stability))$/],
+    ['metric',/^(?:explain |what is |what does )(mae|rmse|accuracy|macro f1|r2|r²)(?: mean)?$/]
+  ];
+  let intent=prompts.find(([,pattern])=>pattern.test(q))?.[0];
+  if(!intent && follow)intent=new Map([['what about overfitting','gap'],['what about the final test','test'],
+    ['what about the baseline',follow==='test'?'test':follow==='cv'?'cv':'compare'],['what about stability','cv']]).get(q);
+  if(!intent)return null;
+  const answer=(title,note,headers=[],rows=[])=>({answer:title,note,headers,rows,intent});
+  if(!state)return answer('Train models first','Open Machine learning, choose a target, preview preprocessing and train models. Then return here to ask about the results.');
+  const {data,cv,final,index,importance}=state;
+  const cls=data.task==='classification', models=data.models;
+  const labels=cls?['Accuracy','Macro F1']:['MAE','RMSE'];
+  const fmt=x=>cls?(100*x).toFixed(2)+'%':x.toLocaleString('en-US',{maximumSignificantDigits:5});
+  const scores=(m,key='metrics')=>[m.name,...m[key].slice(0,2).map(fmt)];
+  const primary=labels[0], rule=cls?'Higher accuracy is better. Check Macro F1 for performance across classes.':'Lower errors are better. RMSE gives large errors more weight.';
+  if(intent==='metric'){
+    const key=q.match(/mae|rmse|accuracy|macro f1|r2|r²/)[0].replace('²','2');
+    const meaning={
+      mae:'Mean absolute error is the average distance between predictions and actual values, in target units. Lower is better.',
+      rmse:'Root mean squared error gives larger errors more weight. Lower is better.',
+      accuracy:'Accuracy is the percentage of correct predictions. A common class can dominate this number.',
+      'macro f1':'Macro F1 averages class F1 scores equally. Each F1 combines precision and recall.',
+      r2:'R² compares squared error with predicting the evaluation mean. One is perfect, zero matches that reference and negative values are worse.'
+    };
+    return answer(key==='r2'?'R²':key.toUpperCase(),meaning[key]);
+  }
+  if(intent==='test'){
+    if(!final)return answer('No final test results yet','Choose your model using training and validation results first. Only evaluate on reserved rows once your choice is fixed.');
+    if((cls && q.endsWith('mae'))||(!cls && q.endsWith('accuracy')))
+      return answer('Different task','This '+data.task+' task reports '+labels.join(' and ')+'.');
+    const {selected,baseline,interpretation:i}=final;
+    const rows=selected.name===baseline.name?[baseline]:[baseline,selected];
+    return answer('Final test · '+selected.name+' · '+final.test_rows+' rows',
+      [i.headline+'.',i.summary,i.detail,i.action,'Use fresh data to evaluate future changes.'].join(' '),
+      ['Model',...labels],rows.map(m=>scores(m)));
+  }
+  if(intent==='gap'){
+    const rows=models.slice(1), count=rows.filter(m=>m.detail.large_gap).length;
+    return answer('Possible overfitting · '+count+' of '+rows.length+' models flagged',
+      'From fitting to validation, DataPilot flags '+(cls?'an accuracy drop of at least 10 percentage points.':'an MAE increase above 25%.')+' This is a screening rule. Check stability across folds.',
+      ['Model','Fitting '+primary,'Validation '+primary,'Flagged'],rows.map(m=>[m.name,fmt(m.detail.fit),fmt(m.metrics[0]),m.detail.large_gap?'Yes':'No']));
+  }
+  if(intent==='importance'){
+    const m=models[index];
+    if(index===0)return answer(m.name,'The baseline ignores all inputs. Inspect a trained model to compare features.');
+    if(!importance)return answer('Feature importance · '+m.name,'Under Inspect model, click Calculate feature importance for this model and ask again.');
+    const unit=cls?'Accuracy drop (pp)':'MAE increase';
+    const top=importance.features[0];
+    const beats=cls?m.metrics[0]>models[0].metrics[0]:m.metrics[0]<models[0].metrics[0];
+    return answer('Validation feature importance · '+m.name,
+      (top?.mean>0?'Shuffling '+top.column.replaceAll('_',' ')+' hurt performance most. ':'No input showed a positive average contribution. ')+
+      (beats?'':'This model did not beat the validation baseline. ')+
+      'Based on '+importance.repeats+' shuffles per input. Related inputs can mask each other. This does not establish causation.',
+      ['Input',unit],importance.features.map(f=>[f.column,f.mean.toLocaleString('en-US',{maximumSignificantDigits:4})]));
+  }
+  if(intent==='cv'||(intent==='pick'&&cv)){
+    if(!cv)return answer('No stability results yet','Run 5-fold cross-validation under Machine learning to compare the models across training splits.');
+    const {pick,baseline,options,tuned}=recommendModel(cv,models,data.search);
+    const note=pick===baseline?'No candidate improved the average and won at least three folds.':
+      'Mean '+primary+' was '+fmt(pick.mean[0])+' versus '+fmt(baseline.mean[0])+' for the baseline. It won '+pick.wins+' of 5 folds. Close scores also consider validation gaps, wins, simplicity and stability.';
+    return answer('Five-fold recommendation · '+pick.name,note+(tuned?' Tuned scores may be optimistic.':'')+' Reserved test scores do not influence this ranking.',
+      ['Model','Mean '+primary,cls?'SD (pp)':'SD of MAE','Wins vs baseline'],[baseline,...options].map(m=>
+      [m.name,fmt(m.mean[0]),cls?(100*m.spread).toFixed(2):fmt(m.spread),m===baseline?'—':m.wins+'/5']));
+  }
+  const rows=models.slice(0,models.length-(data.search?.validation?1:0));
+  const best=rows.reduce((a,b)=>(cls?b.metrics[0]>a.metrics[0]:b.metrics[0]<a.metrics[0])?b:a);
+  const tied=rows.filter(m=>m.metrics[0]===best.metrics[0]);
+  const title=tied.length>1?'Validation tie · '+tied.map(m=>m.name).join(', '):'Validation leader · '+best.name;
+  return answer(title,'On '+data.validation_rows+' validation rows, the best original '+primary+' was '+fmt(best.metrics[0])+
+    ' versus '+fmt(rows[0].metrics[0])+' for the baseline. '+rule+' This comparison uses one split.'+
+    (data.search?.validation?' The tuned candidate is excluded because tuning used these rows.':''),
+    ['Original model',...labels],rows.map(m=>scores(m)));
+}
+
+let modelState,refreshModelQuestions=()=>{};
+function updateModelQuestions(state){
+  modelState=state;
+  refreshModelQuestions();
+}
+
 let questionRequest;
 function showQuestions(){
   for(const id of ['overview','ml','layout','downloadPDF','skipped'])el(id).hidden=true;
@@ -1640,7 +1735,7 @@ function setupQuestions(data,filtering){
   el('askTab').onclick=showQuestions;
   const input=el('question'), output=el('answer'), examples=el('askExamples');
   const context=el('askContext'), next=el('askNext');
-  let previous='';
+  let previous='',modelTopic=false;
   input.value='';
   context.hidden=true;
   next.replaceChildren();
@@ -1696,15 +1791,43 @@ function setupQuestions(data,filtering){
       form.requestSubmit();
     };
   }
+  const prompts=el('modelPrompts');
+  refreshModelQuestions=()=>{
+    prompts.replaceChildren();
+    if(modelTopic){
+      modelTopic=false;
+      context.hidden=true;
+      next.replaceChildren();
+      clearAnswer();
+    }
+    if(!modelState){
+      node(prompts,'small','Train models in Machine learning to ask about their results.');
+      return;
+    }
+    const {data,index,final}=modelState;
+    node(prompts,'b','Ask about '+displayName(data.target)+' · '+data.task);
+    node(prompts,'small','Inspecting '+data.models[index].name+(final?' · Final test completed':' · Final test pending'));
+    const buttons=node(prompts,'div');
+    for(const q of ['Which model is best?','Compare models','Check overfitting','Model stability','Which features matter most?','Explain final test results'])
+      suggestion(buttons,q);
+  };
+  refreshModelQuestions();
   function setTopic(result){
+    modelTopic=result.intent==='pick' && modelState?.cv?'cv':result.intent;
+    if(modelTopic && modelState){
+      result.topic=displayName(modelState.data.target)+' · Model results';
+      result.followups=['What about the baseline?','What about overfitting?','What about the final test?',
+        modelState.data.task==='classification'?'What is Macro F1?':'What is MAE?'];
+    }
     previous=result.context;
-    context.hidden=!previous;
+    context.hidden=!previous&&!(modelTopic&&modelState);
     el('askTopic').textContent=result.topic+(result.focus?' · '+result.focus:'');
     next.replaceChildren();
     for(const q of result.followups)suggestion(next,q);
     node(next,'button','Clear context').onclick=()=>{
       questionRequest?.abort();
       previous='';
+      modelTopic=false;
       input.value='';
       context.hidden=true;
       next.replaceChildren();
@@ -1718,22 +1841,28 @@ function setupQuestions(data,filtering){
     questionRequest?.abort();
     const controller=new AbortController();
     questionRequest=controller;
-    const body=new FormData();
-    body.append('file',originalFile);
-    body.append('filters',JSON.stringify([...activeFilters]));
-    body.append('question',input.value);
-    if(previous)body.append('previous',previous);
     clearAnswer();
-    output.textContent='Checking the selected rows…';
     try{
-      const response=await fetch('/visualizations/ask',{method:'POST',body,signal:controller.signal});
-      const result=await response.json();
-      if(controller.signal.aborted)return;
-      if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Check your question.');
+      let result=modelAnswer(input.value,modelState,modelTopic);
+      if(result){
+        result={...result,context:'',topic:'',followups:[]};
+      }else{
+        const body=new FormData();
+        body.append('file',originalFile);
+        body.append('filters',JSON.stringify([...activeFilters]));
+        body.append('question',input.value);
+        if(previous)body.append('previous',previous);
+        output.textContent='Checking the selected rows…';
+        const response=await fetch('/visualizations/ask',{method:'POST',body,signal:controller.signal});
+        result=await response.json();
+        if(controller.signal.aborted)return;
+        if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Check your question.');
+      }
       setTopic(result);
       clearAnswer();
       if(result.followup)node(output,'small','Follow-up · '+input.value);
-      node(output,'small',result.condition?result.condition+' · '+formatNumber(result.matched)+' of '+
+      if(result.intent)node(output,'small',modelState?'Machine learning · '+displayName(modelState.data.target):'Machine learning');
+      else node(output,'small',result.condition?result.condition+' · '+formatNumber(result.matched)+' of '+
         formatNumber(result.scope)+' rows':formatNumber(result.scope)+' rows in selection');
       node(output,'h3',result.answer);
       node(output,'p',result.note);
