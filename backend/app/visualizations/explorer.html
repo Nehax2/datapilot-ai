@@ -226,6 +226,18 @@ button:disabled{opacity:.55;cursor:default}
 #askNext{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 #askNext button{font-size:14px;text-align:left;color:var(--green)}
 #askNext button:last-child{color:var(--soft);margin-left:auto}
+#askData #insightPanel{border-block:1px solid var(--edge);padding:14px 0;margin:16px 0}
+#askData #insightPanel summary{color:var(--green);font-weight:650}
+#insightActions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+#insightActions button,.insightGrid button{font-size:14px;color:var(--green)}
+.insightGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,335px),1fr));gap:12px;margin:14px 0}
+.insightGrid article{background:var(--bg);padding:17px;border-radius:15px;display:flex;flex-direction:column;align-items:flex-start}
+#answer .insightGrid article{background:var(--card)}
+.insightGrid article small{font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--green)}
+.insightGrid article h4{font-size:18px;margin:6px 0}
+.insightGrid article p,#answer .insightGrid article p{margin:3px 0 12px}
+.insightGrid article b{font-size:13px;color:var(--ink)}
+.insightGrid article button{margin-top:auto;color:var(--orange)}
 </style>
 <header><nav><strong>DataPilot</strong><a href="/dashboard">Retail overview</a><button id="mode">Light mode</button></nav></header>
 <main>
@@ -250,6 +262,11 @@ button:disabled{opacity:.55;cursor:default}
 <input id="question" type="text" maxlength="240" required autocomplete="off" placeholder="Ask a question about your data">
 <button type="submit">Ask</button>
 </form>
+<details id="insightPanel">
+<summary>Key insights and recommendations</summary>
+<div id="insightActions"></div>
+<div id="insightPreview"></div>
+</details>
 <small>Try a question</small>
 <div id="askExamples"></div>
 <div><small>Try a chart</small><div id="chartExamples"></div></div>

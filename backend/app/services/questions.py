@@ -211,7 +211,27 @@ def numeric_plot(frame, query, result):
 
 
 def ask(frame, question, previous=""):
+    from .ask_insights import insights, topic_for
+
     original = clean(question)
+    topic = topic_for(original)
+    related = re.fullmatch(r"(?:related to|correlated with|relationships? (?:with|for)) (.+)", original)
+    if topic or related:
+        from backend.app.visualizations.explorer import explore
+
+        report = explore(frame)
+        focus = None
+        if related:
+            focus = str(column(frame, related[1]))
+            eligible = [c["name"] for c in report["columns"] if c["role"] == "numeric"][:8]
+            if focus not in eligible:
+                raise ValueError("Choose one of the first eight varying numeric columns, excluding likely IDs.")
+            topic = "Relationships"
+        title = topic if focus is None else f"Relationships with {focus}"
+        return dict(answer=title, note="Based on the current dashboard selection.", scope=len(frame),
+                    matched=len(frame), condition="", headers=[], rows=[], context="", topic=title,
+                    followups=[], followup=False, insights=insights(frame, report, topic, focus))
+
     repeat = bool(VISUALIZE.fullmatch(original))
     # A drill-down shares its parent ranking for follow-ups, but is not itself a ranking.
     drill = previous.startswith("@group ")

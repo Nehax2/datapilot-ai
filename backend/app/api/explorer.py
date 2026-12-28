@@ -5,6 +5,7 @@ from fastapi.responses import HTMLResponse
 from plotly.offline import get_plotlyjs
 
 from backend.app.api.dataset_io import parse_upload, read_upload
+from backend.app.services.ask_insights import insights
 from backend.app.ml.selection import select_inputs
 from backend.app.ml.targets import target_profiles
 from backend.app.visualizations.explorer import explore
@@ -33,6 +34,7 @@ def explore_upload(file: UploadFile = File(...), filters: str = Form("[]")):
     try:
         subset = filter_rows(frame, filters)
         result = explore(subset)
+        result["insights"] = insights(subset, result)
         result["targets"] = target_profiles(subset, result["columns"])
         if len(subset) == len(frame):
             result["filter_options"] = filter_options(frame, result["columns"])

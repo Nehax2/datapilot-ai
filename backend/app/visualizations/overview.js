@@ -1615,6 +1615,26 @@ function showQuestions(){
   document.querySelector('h1').textContent='Ask Data';
 }
 
+function insightCards(parent,findings,openChart){
+  const grid=node(parent,'div',undefined,'insightGrid');
+  for(const item of findings){
+    const card=node(grid,'article');
+    node(card,'small',item.kind);
+    node(card,'h4',item.title);
+    node(card,'p',item.evidence);
+    node(card,'b','What to check next');
+    node(card,'p',item.advice);
+    if(item.question){
+      const button=node(card,'button','View chart →');
+      button.setAttribute('aria-label','View chart for '+item.title);
+      button.onclick=()=>openChart(item.question);
+    }
+  }
+  const methods=node(parent,'details');
+  node(methods,'summary','How DataPilot chose these findings');
+  node(methods,'p','Local statistical rules use the current dashboard filters. Relationships are ordered by absolute Pearson correlation among the first eight varying numeric columns, excluding likely IDs. Each pair needs 30 complete rows. The overview shows one pair and the relationship view shows up to three.');
+  node(methods,'p','An outlier lies more than 1.5 times the interquartile range below the first quartile or above the third. Columns need 20 finite values and a positive interquartile range. The overview shows the largest flagged share and the outlier view shows up to five. Category comparisons use at least 30 recorded values.');
+}
 function setupQuestions(data,filtering){
   questionRequest?.abort();
   el('askTab').onclick=showQuestions;
@@ -1654,6 +1674,22 @@ function setupQuestions(data,filtering){
   questions.push('How many rows are there?','Which columns have missing values?');
   const form=el('askForm');
   input.oninput=()=>{questionRequest?.abort();clearAnswer();};
+  const preview=el('insightPreview'), actions=el('insightActions');
+  const panel=el('insightPanel');
+  if(!filtering)panel.open=false;
+  preview.replaceChildren();
+  actions.replaceChildren();
+  function openFinding(q){
+    panel.open=false;
+    input.value=q;
+    form.requestSubmit();
+    output.scrollIntoView({block:'nearest'});
+  }
+  insightCards(preview,data.insights||[],openFinding);
+  for(const q of ['Check data quality','Find outliers','Strongest relationships',
+      ...(metric?['What is related to '+displayName(metric.name)+'?']:[])]){
+    if(q.length<=240)node(actions,'button',q).onclick=()=>openFinding(q);
+  }
   function suggestion(container,q){
     node(container,'button',q).onclick=()=>{
       input.value=q;
@@ -1662,7 +1698,7 @@ function setupQuestions(data,filtering){
   }
   function setTopic(result){
     previous=result.context;
-    context.hidden=false;
+    context.hidden=!previous;
     el('askTopic').textContent=result.topic+(result.focus?' · '+result.focus:'');
     next.replaceChildren();
     for(const q of result.followups)suggestion(next,q);
@@ -1701,6 +1737,7 @@ function setupQuestions(data,filtering){
         formatNumber(result.scope)+' rows':formatNumber(result.scope)+' rows in selection');
       node(output,'h3',result.answer);
       node(output,'p',result.note);
+      if(result.insights)insightCards(output,result.insights,openFinding);
       if(result.chart)drawAnswerChart(output,result.chart);
       if(result.rows.length){
         const container=result.chart?node(output,'details'):output;
