@@ -104,11 +104,12 @@ def check_stability(response: Response, file: UploadFile = File(...), target: in
 
 @router.post("/ml/finalize", tags=["Machine learning"])
 def final_evaluation(response: Response, file: UploadFile = File(...), target: int = Form(...),
-                     task: str = Form(...), model: str = Form(...), filters: str = Form("[]"), excluded: str = Form("[]")):
+                     task: str = Form(...), model: str = Form(...), filters: str = Form("[]"), excluded: str = Form("[]"),
+                     estimate: bool = Form(False)):
     from backend.app.ml.training import finalize
 
     response.headers["Cache-Control"] = "no-store"
-    return _run_training(file, filters, target, task, excluded, finalize, model)
+    return _run_training(file, filters, target, task, excluded, finalize, model, estimate)
 
 
 @router.post("/ml/importance", tags=["Machine learning"])

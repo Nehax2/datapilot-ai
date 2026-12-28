@@ -110,7 +110,7 @@ def score_metrics(actual, predicted, classify):
     return list(map(float, metrics))
 
 
-def finalize(frame, target, task, selection):
+def finalize(frame, target, task, selection, estimate=False):
     """Refit a fixed choice and the reference baseline on the entire outer training set."""
     classify = task == "classification"
     choices = available_models(classify)
@@ -128,6 +128,11 @@ def finalize(frame, target, task, selection):
             result["r2"] = detail["r2"]
         return result
 
+    interval = None
+    if estimate and not classify and selection != reference:
+        from .uncertainty import error_range
+        interval = error_range(frame, split.y_train, choices[selection])
+
     baseline = test_result(reference)
     selected = baseline if selection == reference else test_result(selection)
     final = {
@@ -137,5 +142,7 @@ def finalize(frame, target, task, selection):
         "selected": selected,
         "predictor": register(frame, split, choices[selection], selection == reference),
     }
+    if interval is not None:
+        final["predictor"]["interval"] = interval
     final["interpretation"] = interpret(final)
     return final

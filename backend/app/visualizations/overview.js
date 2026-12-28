@@ -655,6 +655,14 @@ function buildFinalTest(panel,data,suggestion,classification,format){
   for(const row of data.models)chooser.add(new Option(row.name,row.name));
   chooser.value=suggestion.name;
   const button=node(controls,'button','Evaluate on test data');
+  let estimate;
+  if(!classification){
+    const label=node(root,'label',undefined,'intervalChoice');
+    estimate=node(label,'input');
+    estimate.type='checkbox';
+    estimate.checked=true;
+    node(label,'span','Estimate prediction intervals for What if? Adds five training fits for a non-baseline model.');
+  }
   node(root,'small','Use the test set only once. Choosing another model after seeing test scores makes the estimate less reliable.');
   const status=node(root,'p');
   button.onclick=async()=>{
@@ -664,6 +672,7 @@ function buildFinalTest(panel,data,suggestion,classification,format){
     const tuning=el('tuning').querySelector('fieldset');
     tuning.disabled=group.disabled=el('prepare').disabled=el('train').disabled=true;
     button.disabled=chooser.disabled=true;
+    if(estimate)estimate.disabled=true;
     status.textContent='Refitting and evaluating…';
     const form=new FormData();
     form.append('file',file);
@@ -672,6 +681,7 @@ function buildFinalTest(panel,data,suggestion,classification,format){
     form.append('excluded',JSON.stringify([...omittedInputs]));
     form.append('task',data.task);
     form.append('model',chooser.value);
+    if(estimate?.checked)form.append('estimate','true');
     try{
       const response=await fetch('/ml/finalize',{method:'POST',body:form,signal:controller.signal});
       const result=await response.json();
@@ -692,6 +702,7 @@ function buildFinalTest(panel,data,suggestion,classification,format){
       if(controller.signal.aborted)return;
       status.textContent=error.message;
       tuning.disabled=group.disabled=button.disabled=chooser.disabled=false;
+      if(estimate)estimate.disabled=false;
     }finally{
       if(!controller.signal.aborted)el('prepare').disabled=el('train').disabled=false;
     }
@@ -832,6 +843,40 @@ function importancePanel(root,data){
 }
 
 let scenarioController;
+function showUncertainty(card,data,config,format,percent){
+  if(!data.probabilities && !config.interval)return;
+  const panel=node(card,'div',undefined,'uncertainty');
+  if(data.probabilities){
+    node(panel,'h3','How close was the decision?');
+    const [first,second]=[...data.probabilities].sort((a,b)=>b.probability-a.probability);
+    const gap=(first.probability-second.probability)*100;
+    const gapText=gap>0 && gap<0.01?'<0.01':gap.toFixed(2);
+    node(panel,'b',gap===0?'Top classes tied':gapText+' percentage points apart');
+    node(panel,'p',first.label+' · '+percent(first.probability)+' vs '+second.label+' · '+percent(second.probability));
+    node(panel,'small','A small gap means the model gave the two leading classes similar probabilities. Even a wide gap can be wrong. These probabilities may be poorly calibrated.');
+    return;
+  }
+  const {unavailable,radius,rows,percentile,folds}=config.interval;
+  node(panel,'h3','Estimated prediction interval');
+  if(unavailable){node(panel,'p',unavailable,'caution');return;}
+  if(data.outside.length){
+    node(panel,'p','Interval hidden because an input is outside the training range. Fold errors may understate uncertainty here.','caution');
+    return;
+  }
+  const low=data.value-radius, high=data.value+radius;
+  if(!Number.isFinite(low)||!Number.isFinite(high)||format(low)===format(high)){
+    node(panel,'p','The interval cannot be shown reliably at this precision.');
+    return;
+  }
+  node(panel,'b',format(low)+' to '+format(high));
+  node(panel,'p','Prediction ± '+format(radius)+' · '+formatNumber(rows)+' training rows · '+folds+' folds');
+  node(panel,'small','At least '+percentile+'% of the training rows had an absolute error within this margin when scored by a model fitted on other folds.');
+  const details=node(panel,'details');
+  node(details,'summary','How to read this interval');
+  node(details,'p','DataPilot uses the same error margin for every in-range prediction from this model. Individual errors may be larger. Model selection and tuning can make the estimate optimistic. The final test rows played no part in calculating it.');
+  node(details,'p','This estimate assumes new rows resemble independent training examples. The endpoints can extend beyond the observed target range.');
+}
+
 function showContributions(card,info,format,percent){
   const root=node(card,'div',undefined,'localWhy');
   node(root,'h3','Why this prediction?');
@@ -982,8 +1027,9 @@ function buildScenarios(panel,result,same,better){
           bar.setAttribute('aria-label',item.label);
           node(line,'b',percent(item.probability));
         }
-        node(card,'small','Model probabilities may be poorly calibrated. Final test accuracy was '+percent(result.selected.metrics[0])+'.');
+        node(card,'small','Final test accuracy was '+percent(result.selected.metrics[0])+'.');
       }
+      showUncertainty(card,data,config,format,percent);
       if(previous){
         const changes=config.fields.filter(f=>values[f.name]!==previous.values[f.name]);
         const delta=numeric?data.value-previous.value:0;
