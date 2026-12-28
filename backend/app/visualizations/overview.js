@@ -1567,7 +1567,11 @@ function setupQuestions(data,filtering){
   questionRequest?.abort();
   el('askTab').onclick=showQuestions;
   const input=el('question'), output=el('answer'), examples=el('askExamples');
-  if(!filtering)input.value='';
+  const context=el('askContext'), next=el('askNext');
+  let previous='';
+  input.value='';
+  context.hidden=true;
+  next.replaceChildren();
   output.replaceChildren();
   examples.replaceChildren();
   el('askScope').textContent=formatNumber(data.rows)+' rows available · '+
@@ -1587,12 +1591,29 @@ function setupQuestions(data,filtering){
   questions.push('How many rows are there?','Which columns have missing values?');
   const form=el('askForm');
   input.oninput=()=>{questionRequest?.abort();output.replaceChildren();};
-  for(const q of questions.filter(q=>q.length<=240)){
-    node(examples,'button',q).onclick=()=>{
+  function suggestion(container,q){
+    node(container,'button',q).onclick=()=>{
       input.value=q;
       form.requestSubmit();
     };
   }
+  function setTopic(result){
+    previous=result.context;
+    context.hidden=false;
+    el('askTopic').textContent=previous+(result.focus?' · '+result.focus:'');
+    next.replaceChildren();
+    for(const q of result.followups)suggestion(next,q);
+    node(next,'button','Clear context').onclick=()=>{
+      questionRequest?.abort();
+      previous='';
+      input.value='';
+      context.hidden=true;
+      next.replaceChildren();
+      output.replaceChildren();
+      input.focus();
+    };
+  }
+  for(const q of questions.filter(q=>q.length<=240))suggestion(examples,q);
   form.onsubmit=async event=>{
     event.preventDefault();
     questionRequest?.abort();
@@ -1602,13 +1623,16 @@ function setupQuestions(data,filtering){
     body.append('file',originalFile);
     body.append('filters',JSON.stringify([...activeFilters]));
     body.append('question',input.value);
+    if(previous)body.append('previous',previous);
     output.textContent='Checking the selected rows…';
     try{
       const response=await fetch('/visualizations/ask',{method:'POST',body,signal:controller.signal});
       const result=await response.json();
       if(controller.signal.aborted)return;
       if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Check your question.');
+      setTopic(result);
       output.replaceChildren();
+      if(result.followup)node(output,'small','Follow-up · '+input.value);
       node(output,'small',result.condition?result.condition+' · '+formatNumber(result.matched)+' of '+
         formatNumber(result.scope)+' rows':formatNumber(result.scope)+' rows in selection');
       node(output,'h3',result.answer);

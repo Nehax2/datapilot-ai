@@ -80,7 +80,7 @@ def condition(frame, clause):
     return frame.loc[mask.fillna(False)], f"{name} {op} {value}"
 
 
-def ask(frame, question):
+def clean(question):
     if not question.strip() or len(question) > 240:
         raise ValueError("Enter a question of up to 240 characters.")
     q = " ".join(question.casefold().split()).rstrip("?.")
@@ -89,6 +89,94 @@ def ask(frame, question):
     q = re.sub(r"^(" + NOUN + r") with ", r"\1 where ", q)
     q = re.sub(r"^(how many " + NOUN + r") (?:have|with) ", r"\1 where ", q)
     q = re.sub(r"^(how many " + NOUN + r") are (?:there )?where ", r"\1 where ", q)
+    return q
+
+
+RANK = re.compile(r"which (.+?) has (?:the )?(highest|lowest) " + METRIC + r" (?:of )?(.+)")
+COUNT = r"(?:how many |count (?:of )?|number of )" + NOUN
+GROUP_COUNT = re.compile(COUNT + r"(?: are there| are)? (?:by|per|in each|for each) (.+)")
+
+
+def measure_parts(query):
+    rank = RANK.fullmatch(query)
+    if rank:
+        group, order, metric, field = rank.groups()
+        return metric, field, group, order
+    measure, sep, group = query.partition(" by ")
+    match = re.fullmatch(METRIC + r" (?:of )?(.+)", measure)
+    if match:
+        return match[1], match[2], group if sep else None, ""
+    return None
+
+
+def resolve(frame, q, previous):
+    """Return a complete query and an optional action on its winning group."""
+    short = re.sub(r"^(?:(?:what|how) about |and |now )(?:the )?", "", q)
+    if re.fullmatch(COUNT + r"(?: are there)?", q):
+        return q, ""
+    direction = re.fullmatch(r"(highest|lowest)(?: one)?", short)
+    metric_change = re.fullmatch(METRIC + r"(?: instead)?", short)
+    regroup = re.fullmatch(r"(?:group (?:it |them )?|break (?:it |them )?down )?by (.+)", short)
+    count = re.fullmatch(r"how many(?: " + NOUN + r")?(?: are there| are)? (?:in |from |of )?(?:that (.+)|there|them|those rows)", short)
+    rows = re.fullmatch(r"(?:those|these) (?:rows|records|students|houses)|them|(?:rows|students|records|houses) (?:in|from) that (.+)", short)
+    if not (direction or metric_change or regroup or count or rows):
+        return q, ""
+    if not previous or len(previous) > 512:
+        raise ValueError("Ask a complete question first, then try a follow-up.")
+    query, sep, clause = previous.partition(" where ")
+    suffix = sep + clause
+    parts = measure_parts(query)
+    if count or rows:
+        action = "count" if count else "rows"
+        reference = (count or rows).group(1)
+        if parts and parts[3]:
+            group = parts[2]
+            if reference and reference != "group" and column(frame, reference) != column(frame, group):
+                raise ValueError("That reference does not match the last group. Name the column explicitly.")
+            return previous, action
+        if reference or not clause:
+            raise ValueError("First rank groups or ask for rows with a condition.")
+        return ("count rows" if count else "rows") + suffix, ""
+    if regroup and (GROUP_COUNT.fullmatch(query) or re.fullmatch(COUNT + r"(?: are there)?", query)):
+        return "count rows by " + regroup[1] + suffix, ""
+    if not parts:
+        raise ValueError("First ask for a measure such as average score by department.")
+    metric, field, group, order = parts
+    if direction:
+        if not group:
+            raise ValueError("Specify a group first, for example average score by department.")
+        order = direction[1]
+    elif regroup:
+        group = regroup[1]
+    else:
+        metric = metric_change[1]
+    if order:
+        return f"which {group} has the {order} {metric} {field}" + suffix, ""
+    return f"{metric} {field}" + (f" by {group}" if group else "") + suffix, ""
+
+
+def ask(frame, question, previous=""):
+    original = clean(question)
+    q, action = resolve(frame, original, previous)
+    if len(q) > 512:
+        raise ValueError("Start a shorter question.")
+    answer = execute(frame, q, action)
+    query, _, clause = q.partition(" where ")
+    parts = measure_parts(query)
+    suggestions = []
+    if parts:
+        metric, field, group, order = parts
+        if group:
+            suggestions.append("What about the lowest?" if order != "lowest" else "What about the highest?")
+        suggestions.append("What about the median?" if metric != "median" else "What about the average?")
+    if answer.get("focus"):
+        suggestions.extend(["How many rows are in that group?", "Show those rows"])
+    elif clause and not (parts and parts[3]):
+        suggestions.extend(["How many of them?", "Show those rows"])
+    return dict(answer, context=q, followups=suggestions, followup=bool(action or q != original))
+
+
+def execute(frame, q, action):
     query, _, clause = q.partition(" where ")
     result = {"scope": len(frame), "condition": "", "headers": [], "rows": []}
     if clause:
@@ -98,8 +186,7 @@ def ask(frame, question):
     def no_matches():
         return dict(result, answer="No matching rows.", note="Try a different value or reset the filters.")
 
-    count = r"(?:how many |count (?:of )?|number of )" + NOUN
-    grouped_count = re.fullmatch(count + r"(?: are there| are)? (?:by|per|in each|for each) (.+)", query)
+    grouped_count = GROUP_COUNT.fullmatch(query)
     if grouped_count:
         key = column(frame, grouped_count.group(1))
         if frame.empty:
@@ -111,15 +198,13 @@ def ask(frame, question):
         return dict(result, answer=f"Rows by {key}", headers=[str(key), "Rows"], rows=rows,
                     note=f"Showing {len(rows)} of {len(counts):,} groups. Missing group values are excluded.")
 
-    if re.fullmatch(count + r"(?: are there)?(?: in (?:the |this )?dataset)?", query):
+    if re.fullmatch(COUNT + r"(?: are there)?(?: in (?:the |this )?dataset)?", query):
         return dict(result, answer=f"{len(frame):,} rows", note="Each matching record counts once.")
 
     if re.fullmatch(NOUN, query):
         if frame.empty:
             return no_matches()
-        rows = [[display(v) for v in row] for row in frame.head(LIMIT).itertuples(index=False, name=None)]
-        return dict(result, answer=f"{len(frame):,} matching rows", headers=list(map(str, frame.columns)),
-                    rows=rows, note=f"Showing the first {len(rows)} in file order. A dash marks a missing value.")
+        return preview(frame, result)
 
     if query in ("missing values", "missing values by column", "which columns have missing values"):
         counts = frame.isna().sum().sort_values(ascending=False)
@@ -127,20 +212,12 @@ def ask(frame, question):
         return dict(result, answer=f"{counts.sum():,} missing cells", headers=["Column", "Missing"],
                     rows=rows, note="Only columns with missing values appear below.")
 
-    ranked = re.fullmatch(r"which (.+?) has (?:the )?(highest|lowest) " + METRIC + r" (?:of )?(.+)", query)
-    group = None
-    ascending = False
-    if ranked:
-        group, order, metric, field = ranked.groups()
-        ascending = order == "lowest"
-    else:
-        measure, sep, grouping = query.partition(" by ")
-        if sep:
-            group = grouping
-        match = re.fullmatch(METRIC + r" (?:of )?(.+)", measure)
-        if not match:
-            raise ValueError(HELP)
-        metric, field = match.groups()
+    parts = measure_parts(query)
+    if not parts:
+        raise ValueError(HELP)
+    metric, field, group, order = parts
+    ascending = order == "lowest"
+    ranked = bool(order)
 
     name = column(frame, field)
     values = numeric(frame[name])
@@ -172,8 +249,29 @@ def ask(frame, question):
     sizes = grouped.size()
     rows = [[display(k), display(v), str(sizes.loc[k])] for k, v in scores.head(LIMIT).items()]
     ties = int(scores.eq(scores.iloc[0]).sum())
+    if ranked and ties == 1:
+        result["focus"] = f"{key} = {rows[0][0]}"
+    if action:
+        if ties != 1:
+            raise ValueError("Several groups tied. Use a full question naming the group you want.")
+        # Match by the original value, never by a rounded or truncated display label.
+        selected = frame.loc[frame[key].eq(scores.index[0]).fillna(False)]
+        result["condition"] = " · ".join(filter(None, [result["condition"], result["focus"]]))
+        result["matched"] = len(selected)
+        result["note"] = (f"{len(selected):,} rows in this group. "
+                          f"{sizes.loc[scores.index[0]]:,} had a usable {name} for the ranking.")
+        if action == "count":
+            return dict(result, answer=f"{len(selected):,} rows")
+        return preview(selected, result)
     best = rows[0][0] if ties == 1 else f"{ties} groups tied"
     title = f"{best} · {rows[0][1]}" if ranked else f"{label} by {key}"
     note = f"Showing {len(rows)} of {len(scores):,} groups, " + ("lowest" if ascending else "highest")
     note += f" first. Used {valid.sum():,} rows with both values present."
     return dict(result, answer=title, headers=[str(key), label, "Rows"], rows=rows, note=note)
+
+
+def preview(frame, result):
+    rows = [[display(v) for v in row] for row in frame.head(LIMIT).itertuples(index=False, name=None)]
+    note = f"Showing the first {len(rows)} in file order. A dash marks a missing value."
+    return dict(result, answer=f"{len(frame):,} matching rows", headers=list(map(str, frame.columns)),
+                rows=rows, note=(result.get("note", "") + " " + note).strip())
