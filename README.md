@@ -228,6 +228,6 @@ python -m pytest -v
 - [ ] Security hardening
 - [ ] Deployment
 
-## Author
+## Developer
 
 Neharika Rajendran
