@@ -222,3 +222,17 @@ def download_model(key: str = Form(..., max_length=100)):
         raise HTTPException(410, "This model is no longer available.", headers=headers) from exc
     headers["Content-Disposition"] = 'attachment; filename="DataPilot-model.zip"'
     return Response(archive, media_type="application/zip", headers=headers)
+
+
+@router.post("/visualizations/ask")
+def ask_dataset(response: Response, file: UploadFile = File(...), question: str = Form(...),
+                filters: str = Form("[]")):
+    from backend.app.services.questions import ask
+
+    name, content = read_upload(file)
+    frame = parse_upload(name, content)
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return ask(filter_rows(frame, filters), question)
+    except (ValueError, OverflowError) as exc:
+        raise HTTPException(400, str(exc), headers={"Cache-Control": "no-store"}) from exc

@@ -35,10 +35,15 @@ function startOverview(data,filtering,detail){
   const stayOnML=filtering&&!el('ml').hidden;
   setupTargets(data,filtering);
   el('mlTab').onclick=showTargets;
-  if(stayOnML)showTargets();
+  const stayOnAsk=filtering&&!el('askData').hidden;
+  setupQuestions(data,filtering);
+  if(stayOnAsk)showQuestions();
+  else if(stayOnML)showTargets();
   else showPage(!detail);
 }
 function showPage(overview){
+  el('askData').hidden=true;
+  el('askTab').setAttribute('aria-pressed','false');
   el('ml').hidden=true;
   el('mlTab').setAttribute('aria-pressed','false');
   el('downloadPDF').hidden=false;
@@ -253,6 +258,8 @@ document.getElementById('downloadPDF').onclick=async function(){
 
 
 function showTargets(){
+  el('askData').hidden=true;
+  el('askTab').setAttribute('aria-pressed','false');
   for(const id of ['overview','layout','downloadPDF','skipped'])el(id).hidden=true;
   for(const id of ['overviewTab','chartsTab'])el(id).setAttribute('aria-pressed','false');
   el('ml').hidden=false;
@@ -1544,5 +1551,84 @@ function showRecommendation(root,cv,data,classification,format){
     chooser.value=pick.name;
     chooser.focus();
     chooser.scrollIntoView({block:'center'});
+  };
+}
+
+let questionRequest;
+function showQuestions(){
+  for(const id of ['overview','ml','layout','downloadPDF','skipped'])el(id).hidden=true;
+  for(const id of ['overviewTab','chartsTab','mlTab'])el(id).setAttribute('aria-pressed','false');
+  el('askData').hidden=false;
+  el('askTab').setAttribute('aria-pressed','true');
+  document.querySelector('h1').textContent='Ask Data';
+}
+
+function setupQuestions(data,filtering){
+  questionRequest?.abort();
+  el('askTab').onclick=showQuestions;
+  const input=el('question'), output=el('answer'), examples=el('askExamples');
+  if(!filtering)input.value='';
+  output.replaceChildren();
+  examples.replaceChildren();
+  el('askScope').textContent=formatNumber(data.rows)+' rows available · '+
+    (activeFilters.size?'Dashboard filters applied':'All rows')+' · Answers use the full selection.';
+  el('askColumns').textContent=data.columns.map(c=>c.name).join(' · ');
+  const measures=data.columns.filter(c=>c.role==='numeric');
+  const metric=measures.find(c=>/^(score|price|sales|revenue)$/i.test(c.name))||measures[0];
+  const group=data.columns.find(c=>c.role==='categorical');
+  const questions=[];
+  if(metric){
+    const name=displayName(metric.name);
+    if(group)questions.push('Which '+displayName(group.name)+' has the highest average '+name+'?');
+    questions.push('What is the median '+name+'?');
+    const percent=measures.find(c=>/attendance.*percent/i.test(c.name));
+    if(percent)questions.push('Show rows where '+displayName(percent.name)+' is below 75');
+  }
+  questions.push('How many rows are there?','Which columns have missing values?');
+  const form=el('askForm');
+  input.oninput=()=>{questionRequest?.abort();output.replaceChildren();};
+  for(const q of questions.filter(q=>q.length<=240)){
+    node(examples,'button',q).onclick=()=>{
+      input.value=q;
+      form.requestSubmit();
+    };
+  }
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    questionRequest?.abort();
+    const controller=new AbortController();
+    questionRequest=controller;
+    const body=new FormData();
+    body.append('file',originalFile);
+    body.append('filters',JSON.stringify([...activeFilters]));
+    body.append('question',input.value);
+    output.textContent='Checking the selected rows…';
+    try{
+      const response=await fetch('/visualizations/ask',{method:'POST',body,signal:controller.signal});
+      const result=await response.json();
+      if(controller.signal.aborted)return;
+      if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Check your question.');
+      output.replaceChildren();
+      node(output,'small',result.condition?result.condition+' · '+formatNumber(result.matched)+' of '+
+        formatNumber(result.scope)+' rows':formatNumber(result.scope)+' rows in selection');
+      node(output,'h3',result.answer);
+      node(output,'p',result.note);
+      if(result.rows.length){
+        const scroll=node(output,'div');
+        scroll.tabIndex=0;
+        const table=node(scroll,'table');
+        const heading=node(node(table,'thead'),'tr');
+        for(const name of result.headers)node(heading,'th',displayName(name)).scope='col';
+        const tbody=node(table,'tbody');
+        for(const values of result.rows){
+          const row=node(tbody,'tr');
+          for(const value of values)node(row,'td',value);
+        }
+      }
+    }catch(error){
+      if(controller.signal.aborted)return;
+      output.replaceChildren();
+      node(output,'span',error.message,'askError');
+    }
   };
 }

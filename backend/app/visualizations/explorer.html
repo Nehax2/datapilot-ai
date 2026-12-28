@@ -203,6 +203,20 @@ button:disabled{opacity:.55;cursor:default}
 #finalTest .interpretation small:first-child{color:var(--green);letter-spacing:.08em;font-weight:700}
 #finalTest .interpretation p{margin:6px 0 13px}
 #finalTest .interpretation .mixed{color:var(--gold)}
+#askData form,#askExamples{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
+#question{background:var(--bg);color:var(--ink);font:inherit;border:1px solid var(--edge);border-radius:12px;padding:12px 14px;flex:1 1 290px;min-width:0}
+#question:focus{outline:2px solid var(--green)}
+#askData form button{background:var(--orange);color:var(--bg);font-weight:650;padding-inline:26px}
+#askExamples button{color:var(--green);font-size:14px;text-align:left}
+#askData summary{cursor:pointer;color:var(--soft)}
+#answer:not(:empty){margin-top:22px;background:var(--bg);padding:18px;border-radius:16px;border-left:4px solid var(--green)}
+#answer h3{font-size:24px;margin:8px 0;color:var(--green)}
+#answer p{margin:6px 0 14px}
+#answer div{overflow:auto}
+#answer table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#answer th,#answer td{text-align:left;padding:10px;border-bottom:1px solid var(--edge);min-width:100px}
+#answer th{color:var(--soft)}
+#answer .askError{color:var(--gold)}
 </style>
 <header><nav><strong>DataPilot</strong><a href="/dashboard">Retail overview</a><button id="mode">Light mode</button></nav></header>
 <main>
@@ -214,8 +228,24 @@ button:disabled{opacity:.55;cursor:default}
 <input id="file" data-endpoint="/visualizations/explore" type="file" accept=".xlsx,.csv" hidden><button id="upload">Upload dataset</button></div>
 </section>
 <div id="status" role="status"></div>
-<div id="switcher" hidden><button id="overviewTab">Dashboard</button><button id="chartsTab">Chart explorer</button><button id="mlTab">Machine learning</button><button id="downloadPDF">Download PDF</button></div>
+<div id="switcher" hidden><button id="overviewTab">Dashboard</button><button id="chartsTab">Chart explorer</button><button id="askTab" aria-pressed="false">Ask Data</button><button id="mlTab">Machine learning</button><button id="downloadPDF">Download PDF</button></div>
 <div id="filters" role="group" aria-label="Dataset filters" hidden></div>
+<article id="askData" hidden>
+<h2><label for="question">What would you like to know?</label></h2>
+<p id="askScope"></p>
+<form id="askForm">
+<input id="question" type="text" maxlength="240" required autocomplete="off" placeholder="Ask a question about your data">
+<button type="submit">Ask</button>
+</form>
+<small>Try a question</small>
+<div id="askExamples"></div>
+<details><summary>Available columns and supported questions</summary>
+<p id="askColumns"></p>
+<p>Ask for an average, median, sum, minimum or maximum. Add “by” to compare groups or “where” to apply one condition. For example, use “above”, “below”, “at least”, “is” or “is missing”. Percentages use the column’s stored scale.</p>
+<small>DataPilot uses a local set of English question patterns. Each question sends the upload to your DataPilot server. No external AI service is used.</small>
+</details>
+<div id="answer" role="status" aria-live="polite"></div>
+</article>
 <article id="ml" hidden>
 <h2>What do you want to predict?</h2>
 <p>Choose a target column from the current rows. Preview the inputs, then train and compare four models.</p>
