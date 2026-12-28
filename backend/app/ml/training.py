@@ -140,7 +140,7 @@ def finalize(frame, target, task, selection, estimate=False):
         "training_rows": len(split.y_train), "test_rows": len(split.y_test),
         "features": split.summary["output_features"], "baseline": baseline,
         "selected": selected,
-        "predictor": register(frame, split, choices[selection], selection == reference),
+        "predictor": register(frame, split, choices[selection], selection == reference, selection),
     }
     if interval is not None:
         final["predictor"]["interval"] = interval

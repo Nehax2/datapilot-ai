@@ -209,3 +209,16 @@ def download_ml_report(snapshot: dict):
         "Content-Disposition": 'attachment; filename="DataPilot-ML-report.pdf"',
         "Cache-Control": "no-store",
     })
+
+
+@router.post("/ml/export", tags=["Machine learning"], response_class=Response)
+def download_model(key: str = Form(..., max_length=100)):
+    from backend.app.ml.model_export import export_model
+
+    headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    try:
+        archive = export_model(key)
+    except LookupError as exc:
+        raise HTTPException(410, "This model is no longer available.", headers=headers) from exc
+    headers["Content-Disposition"] = 'attachment; filename="DataPilot-model.zip"'
+    return Response(archive, media_type="application/zip", headers=headers)

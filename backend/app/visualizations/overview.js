@@ -752,6 +752,7 @@ function buildFinalTest(panel,data,suggestion,classification,format){
     node(card,'p',insight.action);
     node(card,'small','These results describe one split. Keep the model choice fixed and use fresh data to evaluate future changes.');
     buildReportDownload(root,data,result,reportPrep);
+    if(!same)buildModelDownload(root,result);
     buildScenarios(panel,result,same,better);
     if(!same)buildBatch(panel,result);
   }
@@ -1133,6 +1134,45 @@ function buildBatch(panel,result){
       if(!controller.signal.aborted)output.textContent=error.message;
     }finally{
       if(!controller.signal.aborted)run.disabled=false;
+    }
+  };
+}
+
+function buildModelDownload(root,result){
+  const actions=node(root,'div',undefined,'mlExport');
+  const button=node(actions,'button','Download model ZIP');
+  button.type='button';
+  const status=node(actions,'small');
+  status.setAttribute('role','status');
+  status.textContent='Save '+result.selected.name+' with preprocessing, input requirements and a Python example for offline predictions.';
+  const details=node(root,'details');
+  node(details,'summary','Using the model offline');
+  node(details,'p','Extract the ZIP and open README.txt. In the extracted folder, edit input.json and run python predict.py --trusted in the same Python environment.');
+  node(details,'p','Keep the archive private. It includes learned parameters, training statistics and category values. It stays on your device after the session ends. Only run exports you created and trust. Python and pickle files can execute code.');
+  button.onclick=async()=>{
+    button.disabled=true;
+    status.textContent='Preparing model ZIP…';
+    try{
+      const body=new FormData();
+      body.set('key',result.predictor.key);
+      const response=await fetch('/ml/export',{method:'POST',body});
+      if(response.status===410){
+        status.textContent='This model is no longer in server memory. A previous download still works offline.';
+        return;
+      }
+      if(!response.ok)throw Error();
+      const blob=await response.blob();
+      if(!actions.isConnected)return;
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(blob);
+      link.download='DataPilot-model.zip';
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      status.textContent='ZIP ready. Extract it and read README.txt before running the example.';
+    }catch{
+      status.textContent='Could not download the model. Check your connection and try again.';
+    }finally{
+      button.disabled=false;
     }
   };
 }

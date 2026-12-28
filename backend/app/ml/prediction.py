@@ -1,11 +1,12 @@
 """Short-lived fitted predictors for the local, single-worker app."""
-from math import isfinite
+from dataclasses import dataclass
 from secrets import token_urlsafe
 from threading import Lock, Timer
 from time import monotonic
 
 import numpy as np
-import pandas as pd
+
+from .inference import outside_target, predict_row, validate_row
 
 LIMIT = 4
 LIFETIME = 1800
@@ -18,7 +19,19 @@ def _expire(key):
         _models.pop(key, None)
 
 
-def register(frame, split, model, baseline):
+@dataclass(frozen=True)
+class Predictor:
+    fields: list
+    transformer: object
+    model: object
+    bounds: list | None
+    target: str
+    task: str
+    name: str
+    training_rows: int
+
+
+def register(frame, split, model, baseline, model_name):
     if baseline:
         value = model.predict(split.train[:1])[0]
         return {"constant": str(value) if hasattr(model, "classes_") else float(value)}
@@ -40,13 +53,15 @@ def register(frame, split, model, baseline):
     bounds = None
     if columns["task"] == "regression":
         bounds = [float(split.y_train.min()), float(split.y_train.max())]
+    predictor = Predictor(fields, split.transformer, model, bounds, columns["target"],
+                          columns["task"], model_name, len(split.y_train))
     key = token_urlsafe(32)
     timer = Timer(LIFETIME, _expire, args=(key,))
     timer.daemon = True
     with _lock:
         while len(_models) >= LIMIT:
             _models.pop(next(iter(_models)))[-1].cancel()
-        _models[key] = (monotonic()+LIFETIME, fields, split.transformer, model, bounds, timer)
+        _models[key] = (monotonic()+LIFETIME, predictor, timer)
         timer.start()
     config = {"key": key, "fields": fields}
     if bounds:
@@ -54,47 +69,24 @@ def register(frame, split, model, baseline):
     return config
 
 
-def get_predictor(key):
+def get_record(key):
     with _lock:
         record = _models.get(key)
     if record is None or record[0] <= monotonic():
         raise LookupError("Model unavailable. The session expired or the server restarted.")
-    return record[1:-1]
+    return record[1]
 
 
-def validate_row(fields, inputs):
-    if not isinstance(inputs, dict) or set(inputs) != {f["name"] for f in fields}:
-        raise ValueError("Provide exactly the inputs shown for this model.")
-    warnings = []
-    row = {}
-    for field in fields:
-        name = field["name"]
-        value = inputs[name]
-        if field["kind"] == "number":
-            if type(value) not in (int, float) or not isfinite(value):
-                raise ValueError(f"Enter a finite number for {name}.")
-            if not field["min"] <= value <= field["max"]:
-                warnings.append(name)
-            value = float(value)
-        elif value not in field["choices"]:
-            raise ValueError(f"Choose a training category for {name}.")
-        row[name] = value
-
-    return row, warnings
-
-
-def outside_target(value, bounds):
-    """Ignore numerical noise near a training boundary without rounding scores."""
-    low, high = bounds
-    tolerance = 1e-12 * max(abs(low), abs(high))
-    return bool(value < low - tolerance or value > high + tolerance)
+def get_predictor(key):
+    p = get_record(key)
+    return p.fields, p.transformer, p.model, p.bounds
 
 
 def predict(key, inputs, *, explain=False):
     fields, transformer, model, bounds = get_predictor(key)
     row, warnings = validate_row(fields, inputs)
     with np.errstate(over="raise", invalid="raise"):
-        result = _predict_row(transformer, model, bounds, row, warnings)
+        result = predict_row(transformer, model, bounds, row, warnings)
         if explain:
             from .contributions import explain_row
             try:
@@ -102,19 +94,3 @@ def predict(key, inputs, *, explain=False):
             except (ArithmeticError, ValueError):
                 result["explanation"] = None
         return result
-
-
-def _predict_row(transformer, model, bounds, row, warnings):
-    x = transformer.transform(pd.DataFrame([row]))
-    value = model.predict(x)[0]
-    if hasattr(model, "classes_"):
-        probabilities = model.predict_proba(x)[0]
-        if not np.isfinite(probabilities).all():
-            raise ValueError("Check the input ranges.")
-        return {"value": str(value), "outside": warnings,
-                "probabilities": [{"label": str(c), "probability": float(p)}
-                                  for c, p in zip(model.classes_, probabilities)]}
-    if not isfinite(value):
-        raise ValueError("Check the input ranges.")
-    return {"value": float(value), "outside": warnings,
-            "outside_target": outside_target(value, bounds)}
