@@ -212,7 +212,10 @@ button:disabled{opacity:.55;cursor:default}
 #answer:not(:empty){margin-top:22px;background:var(--bg);padding:18px;border-radius:16px;border-left:4px solid var(--green)}
 #answer h3{font-size:24px;margin:8px 0;color:var(--green)}
 #answer p{margin:6px 0 14px}
-#answer div{overflow:auto}
+#answer .answerScroll{overflow:auto}
+#askPlot{width:100%;min-width:0;margin-bottom:12px}
+#chartExamples{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 16px}
+#chartExamples button{color:var(--orange);font-size:14px;text-align:left}
 #answer table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 #answer th,#answer td{text-align:left;padding:10px;border-bottom:1px solid var(--edge);min-width:100px}
 #answer th{color:var(--soft)}
@@ -249,6 +252,7 @@ button:disabled{opacity:.55;cursor:default}
 </form>
 <small>Try a question</small>
 <div id="askExamples"></div>
+<div><small>Try a chart</small><div id="chartExamples"></div></div>
 <details><summary>Available columns and supported questions</summary>
 <p id="askColumns"></p>
 <p>Ask for an average, median, sum, minimum or maximum. Add “by” to compare groups or “where” to apply one condition. For example, use “above”, “below”, “at least”, “is” or “is missing”. Percentages use the column’s stored scale.</p>
@@ -522,7 +526,8 @@ function render(data,filtering=false){
 el('mode').onclick=()=>{
   const light=document.body.classList.toggle('light');
   el('mode').textContent=light?'Dark mode':'Light mode';
-  if(!el('ml').hidden)redrawEvaluation();
+  if(!el('askData').hidden)redrawAnswerChart?.();
+  else if(!el('ml').hidden)redrawEvaluation();
   else if(!el('overview').hidden)paintOverview();
   else if(!el('layout').hidden && report?.recommendations.length)draw(current);
 };

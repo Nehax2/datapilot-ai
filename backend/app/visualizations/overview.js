@@ -1554,11 +1554,63 @@ function showRecommendation(root,cv,data,classification,format){
   };
 }
 
+let redrawAnswerChart;
+function clearAnswer(){
+  const plot=el('askPlot');
+  if(plot)Plotly.purge(plot);
+  redrawAnswerChart=null;
+  el('answer').replaceChildren();
+}
+
+function drawAnswerChart(parent,spec){
+  const plot=node(parent,'div');
+  plot.id='askPlot';
+  plot.setAttribute('role','group');
+  plot.setAttribute('aria-label',spec.kind+' chart · '+spec.yLabel+' by '+spec.xLabel);
+  redrawAnswerChart=()=>{
+    if(el('askData').hidden||!plot.isConnected)return;
+    const css=getComputedStyle(document.body);
+    const color=k=>css.getPropertyValue('--'+k).trim();
+    const axis={automargin:true,gridcolor:color('edge'),zerolinecolor:color('soft'),type:'linear'};
+    const title=s=>({text:safe(displayName(s)),standoff:12});
+    const layout={height:350,margin:{l:48,r:18,t:32,b:44},showlegend:false,
+      paper_bgcolor:color('bg'),plot_bgcolor:color('bg'),font:{color:color('soft'),size:12},
+      xaxis:{...axis,title:title(spec.xLabel)},yaxis:{...axis,title:title(spec.yLabel)}};
+    let trace;
+    if(spec.kind==='bar'){
+      // Use positions so identical display labels never collapse into a single bar.
+      const labels=spec.x.map(safe), indices=labels.map((_,i)=>i);
+      layout.height=Math.max(225,labels.length*34+94);
+      layout.xaxis.title=title(spec.yLabel);
+      layout.xaxis.rangemode='tozero';
+      layout.yaxis={tickmode:'array',tickvals:indices,autorange:'reversed',type:'linear',
+        ticktext:spec.x.map(s=>safe(s.length>18?s.slice(0,16)+'…':s)),automargin:true};
+      trace={type:'bar',orientation:'h',x:spec.y,y:indices,customdata:labels,
+        marker:{color:color('green')},hovertemplate:'%{customdata}<br>%{x}<extra></extra>'};
+    }else if(spec.kind==='histogram'){
+      const e=spec.edges;
+      trace={type:'bar',x:spec.y.map((_,i)=>e[i]/2+e[i+1]/2),y:spec.y,
+        width:spec.y.map((_,i)=>(e[i+1]-e[i])*.97),marker:{color:color('orange')},
+        customdata:spec.y.map((_,i)=>'['+e[i]+', '+e[i+1]+(i===spec.y.length-1?']':')')),
+        hovertemplate:'%{customdata}<br>%{y} rows<extra></extra>'};
+      layout.yaxis.rangemode='tozero';
+      if(Math.max(...spec.y)<10)layout.yaxis.dtick=1;
+    }else{
+      trace={type:'scatter',mode:'markers',x:spec.x,y:spec.y,
+        marker:{color:color('green'),size:7,opacity:.58}};
+    }
+    Plotly.react(plot,[trace],layout,{responsive:true,displaylogo:false,
+      toImageButtonOptions:{format:'png',filename:'DataPilot-Ask-Data'}});
+  };
+  redrawAnswerChart();
+}
+
 let questionRequest;
 function showQuestions(){
   for(const id of ['overview','ml','layout','downloadPDF','skipped'])el(id).hidden=true;
   for(const id of ['overviewTab','chartsTab','mlTab'])el(id).setAttribute('aria-pressed','false');
   el('askData').hidden=false;
+  redrawAnswerChart?.();
   el('askTab').setAttribute('aria-pressed','true');
   document.querySelector('h1').textContent='Ask Data';
 }
@@ -1572,7 +1624,7 @@ function setupQuestions(data,filtering){
   input.value='';
   context.hidden=true;
   next.replaceChildren();
-  output.replaceChildren();
+  clearAnswer();
   examples.replaceChildren();
   el('askScope').textContent=formatNumber(data.rows)+' rows available · '+
     (activeFilters.size?'Dashboard filters applied':'All rows')+' · Answers use the full selection.';
@@ -1588,9 +1640,20 @@ function setupQuestions(data,filtering){
     const percent=measures.find(c=>/attendance.*percent/i.test(c.name));
     if(percent)questions.push('Show rows where '+displayName(percent.name)+' is below 75');
   }
+  const charts=[];
+  if(metric){
+    const name=displayName(metric.name);
+    if(group)charts.push('Bar chart of average '+name+' by '+displayName(group.name));
+    charts.push('Plot the distribution of '+name);
+    const other=measures.find(c=>c!==metric);
+    if(other)charts.push('Scatter plot of '+displayName(other.name)+' vs '+name);
+  }else if(group)charts.push('Bar chart of count rows by '+displayName(group.name));
+  el('chartExamples').replaceChildren();
+  for(const question of charts.filter(q=>q.length<=240))suggestion(el('chartExamples'),question);
+  el('chartExamples').parentElement.hidden=!el('chartExamples').childElementCount;
   questions.push('How many rows are there?','Which columns have missing values?');
   const form=el('askForm');
-  input.oninput=()=>{questionRequest?.abort();output.replaceChildren();};
+  input.oninput=()=>{questionRequest?.abort();clearAnswer();};
   function suggestion(container,q){
     node(container,'button',q).onclick=()=>{
       input.value=q;
@@ -1600,7 +1663,7 @@ function setupQuestions(data,filtering){
   function setTopic(result){
     previous=result.context;
     context.hidden=false;
-    el('askTopic').textContent=previous+(result.focus?' · '+result.focus:'');
+    el('askTopic').textContent=result.topic+(result.focus?' · '+result.focus:'');
     next.replaceChildren();
     for(const q of result.followups)suggestion(next,q);
     node(next,'button','Clear context').onclick=()=>{
@@ -1609,7 +1672,7 @@ function setupQuestions(data,filtering){
       input.value='';
       context.hidden=true;
       next.replaceChildren();
-      output.replaceChildren();
+      clearAnswer();
       input.focus();
     };
   }
@@ -1624,6 +1687,7 @@ function setupQuestions(data,filtering){
     body.append('filters',JSON.stringify([...activeFilters]));
     body.append('question',input.value);
     if(previous)body.append('previous',previous);
+    clearAnswer();
     output.textContent='Checking the selected rows…';
     try{
       const response=await fetch('/visualizations/ask',{method:'POST',body,signal:controller.signal});
@@ -1631,14 +1695,17 @@ function setupQuestions(data,filtering){
       if(controller.signal.aborted)return;
       if(!response.ok)throw Error(typeof result.detail==='string'?result.detail:'Check your question.');
       setTopic(result);
-      output.replaceChildren();
+      clearAnswer();
       if(result.followup)node(output,'small','Follow-up · '+input.value);
       node(output,'small',result.condition?result.condition+' · '+formatNumber(result.matched)+' of '+
         formatNumber(result.scope)+' rows':formatNumber(result.scope)+' rows in selection');
       node(output,'h3',result.answer);
       node(output,'p',result.note);
+      if(result.chart)drawAnswerChart(output,result.chart);
       if(result.rows.length){
-        const scroll=node(output,'div');
+        const container=result.chart?node(output,'details'):output;
+        if(result.chart)node(container,'summary','View chart data');
+        const scroll=node(container,'div','', 'answerScroll');
         scroll.tabIndex=0;
         const table=node(scroll,'table');
         const heading=node(node(table,'thead'),'tr');
@@ -1651,7 +1718,7 @@ function setupQuestions(data,filtering){
       }
     }catch(error){
       if(controller.signal.aborted)return;
-      output.replaceChildren();
+      clearAnswer();
       node(output,'span',error.message,'askError');
     }
   };

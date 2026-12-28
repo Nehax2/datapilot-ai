@@ -2,6 +2,7 @@
 import math
 import re
 
+import numpy as np
 import pandas as pd
 from pandas.api.types import is_bool_dtype, is_numeric_dtype
 
@@ -155,12 +156,87 @@ def resolve(frame, q, previous):
     return f"{metric} {field}" + (f" by {group}" if group else "") + suffix, ""
 
 
+VISUALIZE = re.compile(r"(?:visuali[sz]e|plot|chart|graph) (?:this|that|it|these results)")
+CHART_HELP = "Ask for a grouped comparison, a distribution, or a relationship between two numeric columns."
+
+
+def chart_column(frame, field):
+    # Prefer the literal column name before trying a simple plural like “scores”.
+    if field.endswith("s") and not any(normalize(c) == normalize(field) or
+                                       normalize(c).startswith(normalize(field) + " ") for c in frame):
+        field = field[:-1]
+    return column(frame, field)
+
+
+def numeric_plot(frame, query, result):
+    hist = re.fullmatch(r"(?:distribution|histogram) (?:of |for )?(.+)", query)
+    scatter = re.fullmatch(r"(?:relationship between |scatter ?plot (?:of |for |between )?)(.+?) (?:and|vs\.?|versus|against) (.+)", query)
+    if not hist and not scatter:
+        return None
+    if hist:
+        key = chart_column(frame, hist[1])
+        values = numeric(frame[key]).dropna().to_numpy(dtype=float)
+        if not len(values):
+            raise ValueError(f"No usable values in {key} for a histogram.")
+        bins = 1 if values.min() == values.max() else min(30, math.ceil(math.sqrt(len(values))))
+        try:
+            with np.errstate(over="raise", invalid="raise", divide="raise"):
+                counts, edges = np.histogram(values, bins=bins)
+                if not (np.diff(edges) > 0).all():
+                    raise ValueError
+        except (ArithmeticError, ValueError, IndexError) as exc:
+            raise ValueError("These values are too large or too close together to bin reliably.") from exc
+        rows = [[display(edges[i]), display(edges[i+1]), str(n)] for i, n in enumerate(counts)]
+        return dict(result, answer=f"Distribution of {key}",
+                    note=f"{len(values):,} finite values in {bins} bins. Only the last bin includes its upper edge.",
+                    headers=["From", "To", "Rows"], rows=rows,
+                    chart={"kind": "histogram", "xLabel": str(key), "yLabel": "Rows",
+                           "edges": edges.tolist(), "y": counts.tolist()})
+
+    x, y = (chart_column(frame, field) for field in scatter.groups())
+    if x == y:
+        raise ValueError("Choose two different numeric columns.")
+    pairs = pd.concat([numeric(frame[x]), numeric(frame[y])], axis=1).dropna().astype(float)
+    n = len(pairs)
+    if n < 2:
+        raise ValueError("A scatter plot needs at least two complete numeric pairs.")
+    with np.errstate(all="ignore"):
+        r = pairs[x].corr(pairs[y]) if pairs[x].nunique() > 1 and pairs[y].nunique() > 1 else None
+    corr = display(float(r)) if r is not None and math.isfinite(r) else "undefined"
+    shown = pairs.sample(1500, random_state=42) if n > 1500 else pairs
+    return dict(result, answer=f"{x} vs {y}",
+                note=f"Showing {len(shown):,} of {n:,} complete pairs. Pearson r across all pairs is {corr}. Correlation does not establish causation.",
+                chart={"kind": "scatter", "xLabel": str(x), "yLabel": str(y),
+                       "x": shown[x].tolist(), "y": shown[y].tolist()})
+
+
 def ask(frame, question, previous=""):
     original = clean(question)
-    q, action = resolve(frame, original, previous)
-    if len(q) > 512:
+    repeat = bool(VISUALIZE.fullmatch(original))
+    # A drill-down shares its parent ranking for follow-ups, but is not itself a ranking.
+    drill = previous.startswith("@group ")
+    previous = previous.removeprefix("@group ")
+    if repeat and (not previous or drill):
+        raise ValueError("Start with a chartable result. " + CHART_HELP)
+    request = previous if repeat else original
+    request = re.sub(r"^(?:plot|draw|create|make|visuali[sz]e|graph) (?:me )?(?:the )?", "", request)
+    request = re.sub(r"^an? (?=(?:bar chart|bar graph|histogram|scatter))", "", request)
+    bar = re.match(r"^bar (?:chart|graph) (?:of |for |showing )?", request)
+    if bar:
+        request = request[bar.end():]
+    if re.fullmatch(r".+? (?:vs\.?|versus|against) .+", request) and not request.startswith(("scatter", "relationship")):
+        request = "scatter plot " + request
+    q, action = resolve(frame, request, previous)
+    context = ("@group " if action else "") + q
+    if len(context) > 512:
         raise ValueError("Start a shorter question.")
     answer = execute(frame, q, action)
+    bars = answer.pop("_bars", None)
+    if bars and (repeat or bar or request != original):
+        answer["chart"] = {"kind": "bar", "x": [row[0] for row in answer["rows"]],
+                           "y": bars, "xLabel": answer["headers"][0], "yLabel": answer["headers"][1]}
+    if (repeat or bar or request != original) and (not answer.get("chart") or (bar and not bars)):
+        raise ValueError(CHART_HELP)
     query, _, clause = q.partition(" where ")
     parts = measure_parts(query)
     suggestions = []
@@ -173,7 +249,10 @@ def ask(frame, question, previous=""):
         suggestions.extend(["How many rows are in that group?", "Show those rows"])
     elif clause and not (parts and parts[3]):
         suggestions.extend(["How many of them?", "Show those rows"])
-    return dict(answer, context=q, followups=suggestions, followup=bool(action or q != original))
+    if bars and "chart" not in answer:
+        suggestions.append("Visualize this")
+    return dict(answer, context=context, topic=q, followups=suggestions,
+                followup=bool(repeat or action or q != request))
 
 
 def execute(frame, q, action):
@@ -186,6 +265,10 @@ def execute(frame, q, action):
     def no_matches():
         return dict(result, answer="No matching rows.", note="Try a different value or reset the filters.")
 
+    plot = numeric_plot(frame, query, result)
+    if plot is not None:
+        return plot
+
     grouped_count = GROUP_COUNT.fullmatch(query)
     if grouped_count:
         key = column(frame, grouped_count.group(1))
@@ -195,7 +278,7 @@ def execute(frame, q, action):
         if counts.empty:
             raise ValueError(f"No values available for {key}.")
         rows = [[display(k), str(v)] for k, v in counts.head(LIMIT).items()]
-        return dict(result, answer=f"Rows by {key}", headers=[str(key), "Rows"], rows=rows,
+        return dict(result, answer=f"Rows by {key}", _bars=counts.head(LIMIT).astype(int).tolist(), headers=[str(key), "Rows"], rows=rows,
                     note=f"Showing {len(rows)} of {len(counts):,} groups. Missing group values are excluded.")
 
     if re.fullmatch(COUNT + r"(?: are there)?(?: in (?:the |this )?dataset)?", query):
@@ -209,7 +292,7 @@ def execute(frame, q, action):
     if query in ("missing values", "missing values by column", "which columns have missing values"):
         counts = frame.isna().sum().sort_values(ascending=False)
         rows = [[str(k), str(v)] for k, v in counts.items() if v]
-        return dict(result, answer=f"{counts.sum():,} missing cells", headers=["Column", "Missing"],
+        return dict(result, answer=f"{counts.sum():,} missing cells", _bars=[int(row[1]) for row in rows], headers=["Column", "Missing"],
                     rows=rows, note="Only columns with missing values appear below.")
 
     parts = measure_parts(query)
@@ -267,7 +350,7 @@ def execute(frame, q, action):
     title = f"{best} · {rows[0][1]}" if ranked else f"{label} by {key}"
     note = f"Showing {len(rows)} of {len(scores):,} groups, " + ("lowest" if ascending else "highest")
     note += f" first. Used {valid.sum():,} rows with both values present."
-    return dict(result, answer=title, headers=[str(key), label, "Rows"], rows=rows, note=note)
+    return dict(result, answer=title, _bars=scores.head(LIMIT).tolist(), headers=[str(key), label, "Rows"], rows=rows, note=note)
 
 
 def preview(frame, result):
